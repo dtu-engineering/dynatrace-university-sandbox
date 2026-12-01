@@ -2,4 +2,7 @@
 easytrade_enabled: true
 easytrade_namespace: "easytrade"
 easytrade_release_version: "v2.0.3"
+# The chart defaults images to ":latest", which in the registry is now an old
+# 1.x build (no /livez, /readyz) and crash-loops against the v2 chart. Pin it.
+easytrade_image_tag: "2.0.3"
 easytrade_remote_origin: "https://github.com/Dynatrace/easytrade.git"
