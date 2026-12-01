@@ -24,6 +24,7 @@
       {{ role_path }}/files/easytrade/helm/easytrade \
       --namespace "{{ easytrade_namespace }}" \
       --create-namespace \
+      --set global.image.tag="{{ easytrade_image_tag }}" \
       --wait \
       --timeout 20m
   environment:
