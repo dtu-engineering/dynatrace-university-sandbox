@@ -20,14 +20,6 @@ ai_tooling_claude_sonnet_model: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 ai_tooling_claude_haiku_model: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 ai_tooling_claude_opus_model: "us.anthropic.claude-opus-5-5"
 
-# Non-Claude models. Claude Code cannot drive these (it speaks the Anthropic
-# API), so they are not pinned as Claude Code models; they are only exposed as
-# BEDROCK_*_MODEL environment variables in Claude Code's settings so that
-# scripts and tools run from a Claude session can pick them up.
-ai_tooling_nova_pro_model: "us.amazon.nova-pro-v1:0"
-ai_tooling_nova_micro_model: "us.amazon.nova-micro-v1:0"
-ai_tooling_llama3_3_70b_model: "us.meta.llama3-3-70b-instruct-v1:0"
-
 ai_tooling_node_version: "20"
 
 # ── AI tooling: Dynatrace ───────────────────────────────────────────────────

@@ -9,19 +9,13 @@
   application inference profiles. An unpinned alias would call the shared
   system profile (e.g. us.anthropic.claude-opus-5-5), which the instance role
   is not allowed to invoke (403 on bedrock:InvokeModelWithResponseStream).
-
-  BEDROCK_*_MODEL expose the non-Claude profiles. Claude Code cannot use Nova
-  or Llama itself; they are for scripts/tools run from a Claude session.
 #}
 {% set claude_env = {
   "CLAUDE_CODE_USE_BEDROCK": "1",
   "AWS_REGION": ai_tooling_bedrock_region,
   "ANTHROPIC_DEFAULT_SONNET_MODEL": ai_tooling_claude_sonnet_model,
   "ANTHROPIC_DEFAULT_HAIKU_MODEL": ai_tooling_claude_haiku_model,
-  "ANTHROPIC_DEFAULT_OPUS_MODEL": ai_tooling_claude_opus_model,
-  "BEDROCK_NOVA_PRO_MODEL": ai_tooling_nova_pro_model,
-  "BEDROCK_NOVA_MICRO_MODEL": ai_tooling_nova_micro_model,
-  "BEDROCK_LLAMA3_3_70B_MODEL": ai_tooling_llama3_3_70b_model
+  "ANTHROPIC_DEFAULT_OPUS_MODEL": ai_tooling_claude_opus_model
 } %}
 {% if dynatrace_use_platform_token | default(false) | bool %}
 {% set claude_env = claude_env | combine({
