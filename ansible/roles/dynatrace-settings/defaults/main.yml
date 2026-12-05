@@ -5,9 +5,21 @@
 # Claude via Amazon Bedrock instead, using whatever AWS credentials it finds
 # (the EC2 instance role via IMDS, no static keys needed).
 #
+# When the environment is provisioned by Aether (dtu_dynatrace_sandbox >= 1.2.3)
+# every one of these *_model vars is passed as an extra var holding the ARN of
+# that environment's own Bedrock application inference profile (cost-tagged to
+# the environment, and the only ARNs the instance role is allowed to invoke).
+# The values below are the underlying system-defined profile IDs, used only
+# when this repo is run standalone; extra vars always win over role defaults.
+#
 ai_tooling_bedrock_region: "us-east-1"
+
+# Claude models. Claude Code maps these to its sonnet / haiku / opus aliases
+# (see templates/claude-settings.json.j2), so `/model` and `--model` work.
 ai_tooling_claude_sonnet_model: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
 ai_tooling_claude_haiku_model: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+ai_tooling_claude_opus_model: "us.anthropic.claude-opus-5-5"
+
 ai_tooling_node_version: "20"
 
 # ── AI tooling: Dynatrace ───────────────────────────────────────────────────

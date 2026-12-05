@@ -1,13 +1,26 @@
-{
-  "env": {
-    "CLAUDE_CODE_USE_BEDROCK": "1",
-    "AWS_REGION": "{{ ai_tooling_bedrock_region }}",
-    "ANTHROPIC_DEFAULT_SONNET_MODEL": "{{ ai_tooling_claude_sonnet_model }}",
-    "ANTHROPIC_DEFAULT_HAIKU_MODEL": "{{ ai_tooling_claude_haiku_model }}"{% if dynatrace_use_platform_token | default(false) | bool %},
-    "DT_ENVIRONMENT": "{{ dynatrace_apps_url }}",
-    "DT_PLATFORM_TOKEN": "{{ dynatrace_environment_token }}"{% endif %}
+{#
+  Claude Code settings: route through Amazon Bedrock and pin every model.
 
-  },
-  "model": "sonnet",
-  "theme": "dark"
-}
+  Built as a dict and rendered with to_nice_json so adding a variable can't
+  break the JSON (no hand-managed commas).
+
+  ANTHROPIC_DEFAULT_{SONNET,HAIKU,OPUS}_MODEL make the sonnet / haiku / opus
+  aliases (`/model`, `--model opus`) resolve to this environment's Bedrock
+  application inference profiles. An unpinned alias would call the shared
+  system profile (e.g. us.anthropic.claude-opus-5-5), which the instance role
+  is not allowed to invoke (403 on bedrock:InvokeModelWithResponseStream).
+#}
+{% set claude_env = {
+  "CLAUDE_CODE_USE_BEDROCK": "1",
+  "AWS_REGION": ai_tooling_bedrock_region,
+  "ANTHROPIC_DEFAULT_SONNET_MODEL": ai_tooling_claude_sonnet_model,
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL": ai_tooling_claude_haiku_model,
+  "ANTHROPIC_DEFAULT_OPUS_MODEL": ai_tooling_claude_opus_model
+} %}
+{% if dynatrace_use_platform_token | default(false) | bool %}
+{% set claude_env = claude_env | combine({
+  "DT_ENVIRONMENT": dynatrace_apps_url,
+  "DT_PLATFORM_TOKEN": dynatrace_environment_token
+}) %}
+{% endif %}
+{{ {"env": claude_env, "model": "sonnet", "theme": "dark"} | to_nice_json }}
