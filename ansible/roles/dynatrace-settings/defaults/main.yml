@@ -16,7 +16,9 @@ ai_tooling_bedrock_region: "us-east-1"
 
 # Claude models. Claude Code maps these to its sonnet / haiku / opus aliases
 # (see templates/claude-settings.json.j2), so `/model` and `--model` work.
-ai_tooling_claude_sonnet_model: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+# The sonnet alias is pinned to Sonnet 5.5 (Aether >= 1.2.4 passes its profile
+# ARN as ai_tooling_claude_sonnet_5_5_model); Sonnet 4.5 is no longer used here.
+ai_tooling_claude_sonnet_5_5_model: "us.anthropic.claude-sonnet-5-5"
 ai_tooling_claude_haiku_model: "us.anthropic.claude-haiku-4-5-20251001-v1:0"
 ai_tooling_claude_opus_model: "us.anthropic.claude-opus-5-5"
 
