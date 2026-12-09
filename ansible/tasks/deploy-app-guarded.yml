@@ -1,0 +1,36 @@
+---
+# Deploys one demo application role so that its failure degrades the sandbox
+# instead of aborting it. Without this, one app failing (e.g. SmartFreight
+# missing `unzip`) skipped every app after it plus the access links, and the
+# whole run was reported as FAILURE.
+#
+# Required var: app_role - the role to include (e.g. smartfreight).
+#
+# On failure this appends to:
+#   sandbox_failed_apps          - role names that failed
+#   sandbox_app_failure_reasons  - "<role>: <task> - <msg>" strings
+# which the playbook folds into sandbox_degraded_components and the
+# DEGRADED business event.
+
+- name: Deploy {{ app_role }} (failure marks the sandbox degraded, not failed)
+  block:
+    - name: Deploy {{ app_role }}
+      ansible.builtin.include_role:
+        name: "{{ app_role }}"
+
+  rescue:
+    - name: Record {{ app_role }} as failed
+      ansible.builtin.set_fact:
+        sandbox_failed_apps: "{{ (sandbox_failed_apps | default([])) + [app_role] }}"
+        sandbox_app_failure_reasons: >-
+          {{ (sandbox_app_failure_reasons | default([])) + [
+               app_role ~ ': ' ~ (ansible_failed_task.name | default(ansible_failed_task.action | default('unknown task'), true)) ~ ' - ' ~
+               ((ansible_failed_result.msg | default('no message')) | string | truncate(300, true, '...'))
+             ] }}
+
+    - name: "[DEGRADED] {{ app_role }} failed to deploy - continuing with the rest of the sandbox"
+      ansible.builtin.debug:
+        msg:
+          - "Failed task: {{ ansible_failed_task.name | default(ansible_failed_task.action | default('unknown'), true) }}"
+          - "Error: {{ ansible_failed_result.msg | default('no message') }}"
+          - "The remaining applications will still be deployed; this run will be reported as DEGRADED."

@@ -2,6 +2,18 @@
 # Downloads and extracts the versioned SmartFreight release artifact from
 # S3 (smartfreight_s3_bucket / smartfreight_s3_object_key).
 
+# Also installed by the kubernetes role; repeated here so this role still
+# works standalone. Both the AWS CLI installer and the release are zips.
+- name: Ensure unzip is installed
+  become: true
+  ansible.builtin.apt:
+    name: unzip
+    state: present
+  register: smartfreight_unzip
+  retries: "{{ network_task_retries }}"
+  delay: "{{ network_task_delay }}"
+  until: smartfreight_unzip is succeeded
+
 - name: Check whether AWS CLI is already installed
   ansible.builtin.command: aws --version
   register: smartfreight_aws_cli_check
@@ -26,8 +38,10 @@
     remote_src: true
   when: smartfreight_aws_cli_check.rc != 0
 
+# --update so a leftover /usr/local/aws-cli from an interrupted earlier run
+# doesn't make the installer refuse to run.
 - name: Install AWS CLI v2
-  ansible.builtin.command: /tmp/aws/install
+  ansible.builtin.command: /tmp/aws/install --update
   become: true
   when: smartfreight_aws_cli_check.rc != 0
 
