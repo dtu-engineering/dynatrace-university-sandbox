@@ -12,6 +12,15 @@ helm_install_script_path: "/usr/local/src/get_helm.sh"
 # "v4.0.0" to pin the installed Helm binary.
 helm_version: ""
 
+# ── Base OS utilities ──────────────────────────────────────────────────────
+# Tools other roles call directly; don't rely on the AMI to provide them.
+base_os_packages:
+  - unzip
+  - jq
+  - bzip2
+  - xz-utils
+  - git
+
 # ── Apt hardening ──────────────────────────────────────────────────────────
 apt_ubuntu_archive_url: "http://archive.ubuntu.com/ubuntu"
 apt_acquire_retries: 5

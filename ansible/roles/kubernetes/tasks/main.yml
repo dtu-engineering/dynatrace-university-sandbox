@@ -114,6 +114,21 @@
       Acquire::http::Timeout "{{ apt_acquire_timeout }}";
       Acquire::https::Timeout "{{ apt_acquire_timeout }}";
 
+# Later roles shell out to tools that older, fuller Ubuntu AMIs happened to
+# ship but leaner ones don't (unzip for the AWS CLI / SmartFreight zips, jq
+# for pod-readiness checks, bzip2/xz for archives). Install them explicitly
+# so the build doesn't depend on whatever the base image includes.
+- name: Ensure base OS utilities used by later roles
+  become: true
+  ansible.builtin.apt:
+    pkg: "{{ base_os_packages }}"
+    state: present
+    update_cache: yes
+  register: base_os_utils
+  retries: "{{ network_task_retries }}"
+  delay: "{{ network_task_delay }}"
+  until: base_os_utils is succeeded
+
 ################
 # Docker Tasks #
 ################

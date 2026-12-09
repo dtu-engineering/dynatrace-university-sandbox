@@ -40,24 +40,30 @@
             name: vscode
           when: vscode_enabled | default(true) | bool
 
+        # Each demo app is guarded: a failure is recorded in
+        # sandbox_failed_apps and the build continues, ending DEGRADED.
         - name: Deploy Smartfreight
-          include_role:
-            name: smartfreight
+          include_tasks: tasks/deploy-app-guarded.yml
+          vars:
+            app_role: smartfreight
           when: smartfreight_enabled | default(true) | bool
 
         - name: Deploy EasyTrade
-          include_role:
-            name: easytrade
+          include_tasks: tasks/deploy-app-guarded.yml
+          vars:
+            app_role: easytrade
           when: easytrade_enabled | default(true) | bool
 
         - name: Deploy OpenTelemetry Demo
-          include_role:
-            name: opentelemetry-demo
+          include_tasks: tasks/deploy-app-guarded.yml
+          vars:
+            app_role: opentelemetry-demo
           when: opentelemetry_demo_enabled | default(true) | bool
 
         - name: Deploy Unguard
-          include_role:
-            name: unguard
+          include_tasks: tasks/deploy-app-guarded.yml
+          vars:
+            app_role: unguard
           when: unguard_enabled | default(true) | bool
 
         - name: Display access links
@@ -68,15 +74,18 @@
 
         # dynatrace_operator_install_failed is only ever set by roles/
         # dynatrace-operator's rescue - which this variant never runs - so
-        # sandbox_degraded_components is always empty here and the run always
-        # reports SUCCESS (never DEGRADED). That's correct: skipping the
-        # Operator on purpose isn't a degraded condition. Kept identical to
-        # sandbox-standard.yml anyway so this file stays a minimal diff, and so
-        # nothing needs to change here if a future non-Operator degradation
-        # source is ever added.
+        # here the only degradation source is a demo app failing to deploy
+        # (sandbox_failed_apps, set by tasks/deploy-app-guarded.yml). Skipping
+        # the Operator on purpose isn't a degraded condition. Kept identical to
+        # sandbox-standard.yml so this file stays a minimal diff.
         - name: Determine overall completion status
           set_fact:
-            sandbox_degraded_components: "{{ (dynatrace_operator_install_failed | default(false)) | ternary(['dynatrace-operator'], []) }}"
+            sandbox_degraded_components: >-
+              {{ ((dynatrace_operator_install_failed | default(false)) | ternary(['dynatrace-operator'], []))
+                 + (sandbox_failed_apps | default([])) }}
+            sandbox_degraded_reason: >-
+              {{ ([dynatrace_operator_failure_reason | default('')] + (sandbox_app_failure_reasons | default([])))
+                 | select | join(' | ') }}
 
         - name: Print sandbox completion summary
           debug:
@@ -105,7 +114,7 @@
             bizevent_category: "WARNING"
             bizevent_extra:
               degraded.components: "{{ sandbox_degraded_components | join(',') }}"
-              degraded.reason: "{{ dynatrace_operator_failure_reason | default('') }}"
+              degraded.reason: "{{ sandbox_degraded_reason }}"
               oneagent.fallback.installed: "{{ dynatrace_oneagent_fallback_installed | default(false) }}"
               oneagent.fallback.version: "{{ dynatrace_oneagent_fallback_version | default('') }}"
           when: sandbox_degraded_components | length > 0
