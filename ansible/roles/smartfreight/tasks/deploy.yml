@@ -289,3 +289,43 @@
   retries: 10
   delay: 3
   until: smartfreight_deployments.rc == 0
+
+# ── Phase 5: OneAgent injection on every SmartFreight pod ───────────────────
+# The SmartFreight charts (fetched from the release zip, not this repo)
+# hard-code `oneagent.dynatrace.com/inject: "false"` on the pod templates of
+# agent-service, tms-agent-service, weather-agent-service and load-generator,
+# with no values knob to override it. For the sandbox we want OneAgent on all
+# of them, so flip any explicit "false" to "true" after helm has installed
+# them. Only workloads that opt out are patched, so the others (tms-api,
+# frontend, postgresql) are not restarted. Re-runs converge: `helm upgrade`
+# puts "false" back and this patches it again.
+- name: Enable OneAgent injection on SmartFreight workloads that opt out
+  ansible.builtin.shell: |
+    set -euo pipefail
+    ns="{{ smartfreight_namespace }}"
+    patched=""
+    for kind in deployment statefulset; do
+      for name in $(kubectl -n "$ns" get "$kind" \
+          -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.template.metadata.annotations.oneagent\.dynatrace\.com/inject}{"\n"}{end}' \
+          | awk -F'\t' '$2 == "false" { print $1 }'); do
+        kubectl -n "$ns" patch "$kind" "$name" --type merge \
+          -p '{"spec":{"template":{"metadata":{"annotations":{"oneagent.dynatrace.com/inject":"true"}}}}}'
+        patched="$patched $kind/$name"
+      done
+    done
+    for w in $patched; do
+      kubectl -n "$ns" rollout status "$w" --timeout=5m
+    done
+    echo "PATCHED:${patched:- none}"
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig_path }}"
+  register: smartfreight_oneagent_inject
+  changed_when: "'PATCHED: none' not in smartfreight_oneagent_inject.stdout"
+  when: smartfreight_oneagent_inject_all | bool
+
+- name: Show SmartFreight workloads switched to OneAgent injection
+  ansible.builtin.debug:
+    msg: "{{ smartfreight_oneagent_inject.stdout_lines | select('match', '^PATCHED:') | list }}"
+  when: smartfreight_oneagent_inject_all | bool

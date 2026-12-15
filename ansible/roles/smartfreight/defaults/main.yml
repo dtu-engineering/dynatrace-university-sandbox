@@ -3,6 +3,10 @@ smartfreight_enabled: true
 
 # ── Release artifact (S3) ──────────────────────────────────────────────────────────────────
 smartfreight_namespace: "smartfreight"
+
+# Override the charts' hard-coded `oneagent.dynatrace.com/inject: "false"` so
+# every SmartFreight pod gets OneAgent (see tasks/deploy.yml Phase 5).
+smartfreight_oneagent_inject_all: true
 smartfreight_s3_bucket: "dtulabs-university-sandbox"
 smartfreight_s3_object_key: "smartfreight/smartfreight_2c376d5.zip"
 
