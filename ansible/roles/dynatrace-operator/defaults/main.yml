@@ -6,6 +6,15 @@ dt_operator_dt_data_ingest_token_name: "Dynatrace-Operator-Data-Ingest-Token"
 dt_dynakube_api_version: "dynatrace.com/v1beta5" # https://docs.dynatrace.com/docs/ingest-from/setup-on-k8s/reference/dynakube-parameters
 dt_host_group: "DTU-Dynatrace-Sandbox-HG"
 
+# ── Telemetry Ingest (Operator-managed Dynatrace OTel collector) ───────────
+# The otel-demo collector exports to telemetry-ingest.<dt_operator_namespace>
+# .svc.cluster.local:4317 (hard-coded in roles/opentelemetry-demo's manifest);
+# change both together. Image pinned rather than relying on the Operator's
+# implicit ":latest" default. Tags: https://gallery.ecr.aws/dynatrace/dynatrace-otel-collector
+dt_telemetry_ingest_service_name: "telemetry-ingest"
+dt_otel_collector_image_repository: "public.ecr.aws/dynatrace/dynatrace-otel-collector"
+dt_otel_collector_image_tag: "0.62.0"
+
 # ── Manual override: forces the Operator's OneAgent pods to fail over to
 # the classic OneAgent fallback path (see tasks/main.yml's rescue), instead
 # of waiting for a real cluster/registry outage to trigger it.
