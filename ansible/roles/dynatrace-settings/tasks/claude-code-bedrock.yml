@@ -20,12 +20,24 @@
     node_version_check.rc != 0 or
     not node_version_check.stdout.startswith('v' + ai_tooling_node_version | string)
 
-- name: Install Claude Code CLI
+- name: Check installed Claude Code CLI version
+  ansible.builtin.command: npm ls -g @anthropic-ai/claude-code --depth=0 --json
+  register: claude_code_installed
+  changed_when: false
+  failed_when: false
+
+# Installs (or moves to) the pinned version; skipped when it's already there.
+- name: Install Claude Code CLI {{ ai_tooling_claude_code_version }}
   become: true
-  ansible.builtin.shell: |
-    npm install -g @anthropic-ai/claude-code
-  args:
-    creates: /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js
+  ansible.builtin.command: npm install -g @anthropic-ai/claude-code@{{ ai_tooling_claude_code_version }}
+  register: claude_code_install
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
+  until: claude_code_install is succeeded
+  when: >-
+    ((claude_code_installed.stdout | default('{}', true) | from_json).dependencies
+      | default({}))['@anthropic-ai/claude-code'].version | default('')
+    != ai_tooling_claude_code_version
 
 - name: Ensure ~/.claude directory exists
   ansible.builtin.file:

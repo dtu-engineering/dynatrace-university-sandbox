@@ -60,6 +60,24 @@ spec:
     #     operator: In
     #     values: [my-frontend, my-backend, my-database]
 
+  # Configuration for Telemetry Ingest (Operator 1.6+): deploys a Dynatrace OTel
+  # collector that in-cluster OTel sources (e.g. the otel-demo collector) send
+  # OTLP to. It authenticates with the dynakube secret's dataIngestToken,
+  # converts cumulative metrics to delta, and ships via the ActiveGate below.
+  # serviceName is set explicitly so the endpoint is the stable
+  # telemetry-ingest.{{ dt_operator_namespace }}.svc.cluster.local:4317 (gRPC) / :4318 (HTTP)
+  # instead of the "<dynakube-name>-telemetry-ingest" default.
+  telemetryIngest:
+    protocols:
+      - otlp
+    serviceName: "{{ dt_telemetry_ingest_service_name }}"
+
+  templates:
+    otelCollector:
+      imageRef:
+        repository: "{{ dt_otel_collector_image_repository }}"
+        tag: "{{ dt_otel_collector_image_tag }}"
+
   # Configuration for Log monitoring.
   #
   # logMonitoring: {}

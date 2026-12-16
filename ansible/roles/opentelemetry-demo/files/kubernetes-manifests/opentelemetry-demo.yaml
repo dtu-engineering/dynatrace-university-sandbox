@@ -262,6 +262,16 @@ data:
         endpoint: http://prometheus:9090/api/v1/otlp
         tls:
           insecure: true
+      # Dynatrace: forward everything to the Operator-managed OTel collector
+      # (DynaKube spec.telemetryIngest, serviceName "telemetry-ingest" - see
+      # roles/dynatrace-operator/templates/cloudNativeFullStack.yaml.j2). That
+      # collector adds the ingest token, converts cumulative metrics to delta
+      # and sends to the tenant via the in-cluster ActiveGate, so no token or
+      # tenant URL is needed here.
+      otlp/dynatrace:
+        endpoint: telemetry-ingest.dynatrace.svc.cluster.local:4317
+        tls:
+          insecure: true
     extensions:
       health_check:
         endpoint: ${env:MY_POD_IP}:13133
@@ -379,6 +389,7 @@ data:
         logs:
           exporters:
           - opensearch
+          - otlp/dynatrace
           - debug
           processors:
           - k8sattributes
@@ -391,6 +402,7 @@ data:
         metrics:
           exporters:
           - otlphttp/prometheus
+          - otlp/dynatrace
           - debug
           processors:
           - k8sattributes
@@ -408,6 +420,7 @@ data:
         traces:
           exporters:
           - otlp
+          - otlp/dynatrace
           - debug
           - spanmetrics
           processors:

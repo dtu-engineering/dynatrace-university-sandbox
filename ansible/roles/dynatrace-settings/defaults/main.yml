@@ -24,6 +24,12 @@ ai_tooling_claude_opus_model: "us.anthropic.claude-opus-5-5"
 
 ai_tooling_node_version: "20"
 
+# Claude Code CLI (npm @anthropic-ai/claude-code), pinned so every sandbox gets
+# the same build instead of whatever "latest" is on the day it's built.
+# Releases: https://www.npmjs.com/package/@anthropic-ai/claude-code?activeTab=versions
+# (`npm view @anthropic-ai/claude-code dist-tags` shows latest/stable/next).
+ai_tooling_claude_code_version: "2.1.349"
+
 # ── AI tooling: Dynatrace ───────────────────────────────────────────────────
 # https://github.com/Dynatrace/dtctl/releases
 ai_tooling_dtctl_version: "0.45.0"
