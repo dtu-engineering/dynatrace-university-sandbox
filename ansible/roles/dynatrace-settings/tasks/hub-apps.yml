@@ -1,0 +1,31 @@
+---
+# Installs Dynatrace Hub apps (dynatrace_hub_apps, see defaults/main.yml)
+# into the sandbox tenant.
+#
+# Authentication: the environment's platform token (dt0s16.), sent as a Bearer
+# token. No OAuth client is needed - platform tokens can call the AppEngine
+# registry directly, as long as the token was created with these scopes (and
+# its user / service user holds the matching permissions):
+#   app-engine:apps:install  - required, to install the app
+#   app-engine:apps:run      - recommended, to check whether it is already
+#                              installed and to confirm the install finished
+# Classic access tokens (dt0c01.) cannot call platform APIs, so this file is
+# only included when dynatrace_use_platform_token is true (see main.yml).
+#
+# Every app is installed in its own block/rescue: a failure is logged as a
+# WARNING and recorded in dynatrace_hub_app_failures, and the build carries on.
+# Apps are extras for the lab, not a sandbox prerequisite.
+
+- name: Install Dynatrace Hub apps (non-fatal)
+  ansible.builtin.include_tasks: hub-app-install.yml
+  loop: "{{ dynatrace_hub_apps | default([]) }}"
+  loop_control:
+    loop_var: hub_app_id
+
+- name: Report Dynatrace Hub app installation result
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'All Dynatrace Hub apps installed or already present: ' ~ (dynatrace_hub_apps | default([]) | join(', '))
+         if (dynatrace_hub_app_failures | default([]) | length == 0)
+         else 'WARNING: some Dynatrace Hub apps were not installed (non-fatal): '
+              ~ (dynatrace_hub_app_failures | join(' | ')) }}

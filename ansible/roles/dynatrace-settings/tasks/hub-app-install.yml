@@ -1,0 +1,120 @@
+---
+# Installs one Dynatrace Hub app. Included in a loop from hub-apps.yml with
+# loop_var hub_app_id (e.g. dynatrace.biz.flow).
+#
+# API (AppEngine registry, on the platform / apps URL):
+#   GET  /platform/app-engine/registry/v1/apps/{id}                 200 installed, 404 not installed
+#   POST /platform/app-engine/registry/v1/apps/{id}:install-bundle  202 accepted (installs the latest
+#                                                                   Hub release asynchronously)
+#
+# Transient failures (connection errors, 429, 5xx) are retried. Auth / scope
+# errors (401, 403) and other client errors are not, because retrying cannot
+# fix them. Anything that goes wrong lands in the rescue below, which records
+# it and lets the playbook continue.
+
+- name: "Hub app {{ hub_app_id }} (failure is logged, not fatal)"
+  block:
+    - name: "Check whether Hub app {{ hub_app_id }} is already installed"
+      ansible.builtin.uri:
+        url: "{{ dynatrace_apps_url }}/platform/app-engine/registry/v1/apps/{{ hub_app_id }}"
+        method: GET
+        headers:
+          Accept: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        return_content: true
+        timeout: 60
+      register: hub_app_existing
+      failed_when: false
+      until: (hub_app_existing.status | default(-1)) in [200, 401, 403, 404]
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+
+    # Still unreachable / erroring after the retries: don't spend another round
+    # of retries on the install request.
+    - name: "Fail Hub app {{ hub_app_id }} if the app registry is unreachable"
+      ansible.builtin.fail:
+        msg: >-
+          AppEngine registry at {{ dynatrace_apps_url }} did not answer
+          (HTTP {{ hub_app_existing.status | default('n/a') }}):
+          {{ (hub_app_existing.msg | default('no response', true)) | string | truncate(300, true, '...') }}
+      when: (hub_app_existing.status | default(-1)) not in [200, 401, 403, 404]
+
+    # 200 = already installed, nothing to do. Anything else (404, or 401/403
+    # if the token lacks app-engine:apps:run) - attempt the install; it only
+    # needs app-engine:apps:install.
+    - name: "Install Hub app {{ hub_app_id }}"
+      ansible.builtin.uri:
+        url: "{{ dynatrace_apps_url }}/platform/app-engine/registry/v1/apps/{{ hub_app_id }}:install-bundle"
+        method: POST
+        headers:
+          Accept: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        return_content: true
+        timeout: 120
+      register: hub_app_install
+      failed_when: false
+      until: >-
+        (hub_app_install.status | default(-1)) >= 200
+        and (hub_app_install.status | default(-1)) < 500
+        and (hub_app_install.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+      when: (hub_app_existing.status | default(-1)) != 200
+
+    # 409 = an install of this app is already in progress / it already exists.
+    - name: "Fail Hub app {{ hub_app_id }} install if it was not accepted"
+      ansible.builtin.fail:
+        msg: >-
+          Install request for {{ hub_app_id }} returned HTTP {{ hub_app_install.status | default('n/a') }}
+          {{ '(the platform token needs the app-engine:apps:install scope, and its user the matching permission)'
+             if (hub_app_install.status | default(-1)) in [401, 403] else '' }}:
+          {{ (hub_app_install.json | default(hub_app_install.content | default(hub_app_install.msg | default('no response', true), true), true)) | string | truncate(400, true, '...') }}
+      when:
+        - hub_app_install is not skipped
+        - (hub_app_install.status | default(-1)) not in [200, 202, 409]
+
+    # The install is asynchronous. Wait for the registry to report the app so
+    # the log says it actually landed. If the token cannot read the registry
+    # (no app-engine:apps:run) this just times out quietly.
+    - name: "Wait for Hub app {{ hub_app_id }} to finish installing"
+      ansible.builtin.uri:
+        url: "{{ dynatrace_apps_url }}/platform/app-engine/registry/v1/apps/{{ hub_app_id }}"
+        method: GET
+        headers:
+          Accept: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        return_content: true
+        timeout: 60
+      register: hub_app_installed
+      failed_when: false
+      until: (hub_app_installed.status | default(-1)) in [200, 401, 403]
+      retries: "{{ dynatrace_hub_app_install_wait_retries | default(12) }}"
+      delay: "{{ dynatrace_hub_app_install_wait_delay | default(10) }}"
+      when: hub_app_install is not skipped
+
+    - name: "Report Hub app {{ hub_app_id }}"
+      ansible.builtin.debug:
+        msg: >-
+          {% if hub_app_install is skipped %}
+          Hub app {{ hub_app_id }} already installed (version {{ hub_app_existing.json.version | default('unknown') }}).
+          {% elif (hub_app_installed.status | default(-1)) == 200 %}
+          Hub app {{ hub_app_id }} installed (version {{ hub_app_installed.json.version | default('unknown') }}).
+          {% else %}
+          Hub app {{ hub_app_id }} install accepted (HTTP {{ hub_app_install.status }}) but could not be confirmed
+          (registry returned HTTP {{ hub_app_installed.status | default('n/a') }}); it may still be installing.
+          {% endif %}
+
+  rescue:
+    - name: "Record Hub app {{ hub_app_id }} as not installed"
+      ansible.builtin.set_fact:
+        dynatrace_hub_app_failures: >-
+          {{ (dynatrace_hub_app_failures | default([])) + [
+               hub_app_id ~ ': ' ~ ((ansible_failed_result.msg | default('unknown error')) | string | truncate(300, true, '...'))
+             ] }}
+
+    - name: "[WARNING] Hub app {{ hub_app_id }} was not installed - continuing"
+      ansible.builtin.debug:
+        msg:
+          - "Failed task: {{ ansible_failed_task.name | default('unknown') }}"
+          - "Error: {{ ansible_failed_result.msg | default('no message') }}"
+          - "The sandbox build continues; install {{ hub_app_id }} from Dynatrace Hub manually if needed."
