@@ -43,3 +43,51 @@
     status_code: [200, 201, 409]
   register: dt_settings_enable_oneagent_webserver_bizevents
   failed_when: false
+
+# .NET Business Events [Opt-In]. Unlike the two above:
+#   - instrumentation must be true: the schema rejects enabled=true with
+#     instrumentation=false ("In case instrumentation is turned off also the
+#     feature needs to be turned off").
+#   - it uses dynatrace_settings_api_url (see access-token.yml): with a platform
+#     token, {environment_url}/api/v2/settings/objects answers 404 "No schema
+#     with topic identifier 'builtin:oneagent.features'"; the apps URL path works.
+#   - transient failures (connection errors, 429, 5xx) are retried. Still non-fatal.
+- name: Enable OneAgent Feature - .NET Business Events
+  uri:
+    url: "{{ dynatrace_settings_api_url }}/settings/objects"
+    method: POST
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Content-Type: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    body:
+      - schemaId: "builtin:oneagent.features"
+        schemaVersion: "1.5.10"
+        scope: "environment"
+        value:
+          enabled: true
+          instrumentation: true
+          key: "SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING"
+    body_format: json
+    return_content: true
+    status_code: [200, 201, 409]
+    timeout: 60
+  register: dt_settings_enable_oneagent_dotnet_bizevents
+  failed_when: false
+  until: >-
+    (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) >= 200
+    and (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) < 500
+    and (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) != 429
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
+
+- name: Report OneAgent Feature - .NET Business Events result
+  ansible.builtin.debug:
+    msg: >-
+      {{ '.NET Business Events enabled.'
+         if (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) in [200, 201]
+         else 'WARNING: could not enable .NET Business Events (non-fatal, HTTP '
+              ~ (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) ~ '): '
+              ~ ((dt_settings_enable_oneagent_dotnet_bizevents.json
+                  | default(dt_settings_enable_oneagent_dotnet_bizevents.msg | default('no response', true), true))
+                 | string | truncate(300, true, '...')) }}

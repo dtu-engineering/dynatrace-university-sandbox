@@ -41,7 +41,8 @@ ai_tooling_dtctl_version: "0.45.0"
 # The platform token needs app-engine:apps:install (and app-engine:apps:run to
 # check for / confirm the install). Classic dt0c01 tokens skip this step.
 dynatrace_hub_apps:
-  - dynatrace.biz.flow   # Business Flow - https://www.dynatrace.com/hub/detail/business-flow/
+  - dynatrace.biz.flow       # Business Flow - https://www.dynatrace.com/hub/detail/business-flow/
+  - dynatrace.davis.copilot  # Dynatrace Assist
 
 # How long to wait for an accepted install to show up in the registry.
 dynatrace_hub_app_install_wait_retries: 12
