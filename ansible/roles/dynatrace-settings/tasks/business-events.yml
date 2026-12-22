@@ -1,6 +1,19 @@
 ---
+# Enables the OneAgent business-event capture features (builtin:oneagent.features).
+#
+# Runs as part of dynatrace-settings, i.e. before the Dynatrace Operator and the
+# demo apps (EasyTrade's .NET services need the .NET feature on before OneAgent
+# instruments them).
+#
+# Authentication: dynatrace_settings_auth_header (see access-token.yml) - the
+# platform token ("Bearer ...") when one was passed, otherwise the minted
+# settings access token ("Api-Token ...").
+#
+# Every request is retried on transient errors (connection failures, 429, 5xx)
+# and is non-fatal: a failure is reported as a WARNING and the build continues.
+# A 400/409 because the feature object already exists is fine - the feature is on.
 
-- name: Enable OneAgent Feature - Node.js Business Events
+- name: Enable OneAgent business event features
   uri:
     url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
     method: POST
@@ -14,32 +27,43 @@
         scope: "environment"
         value:
           enabled: true
-          instrumentation: true
-          key: "SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING"
+          instrumentation: "{{ item.instrumentation }}"
+          key: "{{ item.key }}"
     body_format: json
     return_content: true
     status_code: [200, 201, 409]
-  register: dt_settings_enable_oneagent_nodejs_bizevents
+    timeout: 60
+  loop:
+    - name: Node.js Business Events
+      key: SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING
+      instrumentation: true
+    - name: Webserver Business Events
+      key: SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING
+      instrumentation: true
+    - name: .NET Business Events [Opt-In]
+      key: SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING
+      instrumentation: false
+  loop_control:
+    label: "{{ item.name }}"
+  register: dt_settings_enable_oneagent_bizevents
   failed_when: false
+  until: >-
+    (dt_settings_enable_oneagent_bizevents.status | default(-1)) >= 200
+    and (dt_settings_enable_oneagent_bizevents.status | default(-1)) < 500
+    and (dt_settings_enable_oneagent_bizevents.status | default(-1)) != 429
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
 
-- name: Enable OneAgent Feature - Webserver Business Events
-  uri:
-    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
-    method: POST
-    headers:
-      Accept: "application/json; charset=utf-8"
-      Content-Type: "application/json; charset=utf-8"
-      Authorization: "{{ dynatrace_settings_auth_header }}"
-    body:
-      - schemaId: "builtin:oneagent.features"
-        schemaVersion: "1.5.10"
-        scope: "environment"
-        value:
-          enabled: true
-          instrumentation: true
-          key: "SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING"
-    body_format: json
-    return_content: true
-    status_code: [200, 201, 409]
-  register: dt_settings_enable_oneagent_webserver_bizevents
-  failed_when: false
+# These calls are non-fatal, so surface failures in the log instead of hiding them.
+- name: Report OneAgent business event feature results
+  ansible.builtin.debug:
+    msg: >-
+      {% set r = item.status | default(-1) %}
+      {% if r in [200, 201] %}{{ item.item.name }} enabled.
+      {% elif r in [400, 409] and ((item.content | default('')) is search('(?i)unique|already exists')) %}{{ item.item.name }} already configured.
+      {% else %}WARNING: could not enable {{ item.item.name }} (non-fatal, HTTP {{ r }}):
+      {{ (item.json | default(item.content | default(item.msg | default('no response', true), true), true)) | string | truncate(300, true, '...') }}
+      {% endif %}
+  loop: "{{ dt_settings_enable_oneagent_bizevents.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
