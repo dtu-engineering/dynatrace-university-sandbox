@@ -63,6 +63,18 @@
          | regex_replace('\.(sprint|dev)\.dynatracelabs\.com', '.\1.apps.dynatracelabs.com') }}
   when: dynatrace_use_platform_token
 
+- name: Install Dynatrace Hub apps (non-fatal; needs the platform token)
+  include_tasks: hub-apps.yml
+  when: dynatrace_use_platform_token
+
+- name: Skip Dynatrace Hub apps (classic access token)
+  ansible.builtin.debug:
+    msg: >-
+      Skipping Dynatrace Hub app installation ({{ dynatrace_hub_apps | default([]) | join(', ') }}):
+      installing apps needs a platform token (dt0s16.) with app-engine:apps:install,
+      and a classic access token (dt0c01.) was provided.
+  when: not dynatrace_use_platform_token
+
 - name: Configure Claude Code CLI for Bedrock
   include_tasks: claude-code-bedrock.yml
 
