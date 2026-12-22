@@ -9,11 +9,73 @@
 # platform token ("Bearer ...") when one was passed, otherwise the minted
 # settings access token ("Api-Token ...").
 #
+# Tenants can already hold an object for a feature key - often disabled (seen
+# for the Java, Go and .NET business-event keys). Creating a second object for
+# the same key is rejected, so this looks up the existing objects first and:
+#   - leaves a feature alone if it already has the wanted value,
+#   - updates (PUT) an existing object that differs,
+#   - creates (POST) the object only if the tenant has none.
+#
+# The schema requires instrumentation to be on whenever a feature is enabled
+# ("In case instrumentation is turned off also the feature needs to be turned
+# off"), so every feature here sets both to true.
+#
 # Every request is retried on transient errors (connection failures, 429, 5xx)
 # and is non-fatal: a failure is reported as a WARNING and the build continues.
-# A 400/409 because the feature object already exists is fine - the feature is on.
 
-- name: Enable OneAgent business event features
+- name: Set the OneAgent business event features to enable
+  ansible.builtin.set_fact:
+    dt_oneagent_bizevent_features:
+      - name: Node.js Business Events
+        key: SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING
+      - name: Webserver Business Events
+        key: SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING
+      - name: .NET Business Events [Opt-In]
+        key: SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING
+
+- name: Look up existing OneAgent feature settings
+  uri:
+    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects?schemaIds=builtin%3Aoneagent.features&scopes=environment&fields=objectId%2Cvalue&pageSize=500"
+    method: GET
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    return_content: true
+    timeout: 60
+  register: dt_oneagent_features_existing
+  failed_when: false
+  until: >-
+    (dt_oneagent_features_existing.status | default(-1)) >= 200
+    and (dt_oneagent_features_existing.status | default(-1)) < 500
+    and (dt_oneagent_features_existing.status | default(-1)) != 429
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
+
+# If the lookup failed, nothing is known to exist and every feature is created
+# (the create then reports its own error if the tenant rejects it).
+- name: Work out which OneAgent business event features to create or update
+  ansible.builtin.set_fact:
+    dt_oneagent_bizevent_plan: >-
+      {%- set existing = {} -%}
+      {%- if (dt_oneagent_features_existing.status | default(-1)) == 200 -%}
+      {%-   for o in (dt_oneagent_features_existing.json | default({})).get('items', []) -%}
+      {%-     set _ = existing.update({o.value.key: o}) -%}
+      {%-   endfor -%}
+      {%- endif -%}
+      {%- set plan = [] -%}
+      {%- for f in dt_oneagent_bizevent_features -%}
+      {%-   set cur = existing.get(f.key) -%}
+      {%-   if cur is none -%}
+      {%-     set _ = plan.append(f | combine({'action': 'create'})) -%}
+      {%-   elif (cur.value.enabled | bool) and (cur.value.instrumentation | bool) -%}
+      {%-     set _ = plan.append(f | combine({'action': 'none'})) -%}
+      {%-   else -%}
+      {%-     set _ = plan.append(f | combine({'action': 'update', 'objectId': cur.objectId})) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ plan }}
+
+- name: Create OneAgent business event features
   uri:
     url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
     method: POST
@@ -27,43 +89,71 @@
         scope: "environment"
         value:
           enabled: true
-          instrumentation: "{{ item.instrumentation }}"
+          instrumentation: true
           key: "{{ item.key }}"
     body_format: json
     return_content: true
-    status_code: [200, 201, 409]
+    status_code: [200, 201]
     timeout: 60
-  loop:
-    - name: Node.js Business Events
-      key: SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING
-      instrumentation: true
-    - name: Webserver Business Events
-      key: SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING
-      instrumentation: true
-    - name: .NET Business Events [Opt-In]
-      key: SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING
-      instrumentation: false
+  loop: "{{ dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'create') | list }}"
   loop_control:
     label: "{{ item.name }}"
-  register: dt_settings_enable_oneagent_bizevents
+  register: dt_oneagent_bizevent_create
   failed_when: false
   until: >-
-    (dt_settings_enable_oneagent_bizevents.status | default(-1)) >= 200
-    and (dt_settings_enable_oneagent_bizevents.status | default(-1)) < 500
-    and (dt_settings_enable_oneagent_bizevents.status | default(-1)) != 429
+    (dt_oneagent_bizevent_create.status | default(-1)) >= 200
+    and (dt_oneagent_bizevent_create.status | default(-1)) < 500
+    and (dt_oneagent_bizevent_create.status | default(-1)) != 429
   retries: "{{ network_task_retries | default(5) }}"
   delay: "{{ network_task_delay | default(10) }}"
 
-# These calls are non-fatal, so surface failures in the log instead of hiding them.
+- name: Update existing OneAgent business event features
+  uri:
+    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects/{{ item.objectId }}"
+    method: PUT
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Content-Type: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    body:
+      value:
+        enabled: true
+        instrumentation: true
+        key: "{{ item.key }}"
+    body_format: json
+    return_content: true
+    status_code: [200]
+    timeout: 60
+  loop: "{{ dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'update') | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: dt_oneagent_bizevent_update
+  failed_when: false
+  until: >-
+    (dt_oneagent_bizevent_update.status | default(-1)) >= 200
+    and (dt_oneagent_bizevent_update.status | default(-1)) < 500
+    and (dt_oneagent_bizevent_update.status | default(-1)) != 429
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
+
+# These calls are non-fatal, so surface the outcome in the log instead of hiding it.
 - name: Report OneAgent business event feature results
   ansible.builtin.debug:
     msg: >-
-      {% set r = item.status | default(-1) %}
-      {% if r in [200, 201] %}{{ item.item.name }} enabled.
-      {% elif r in [400, 409] and ((item.content | default('')) is search('(?i)unique|already exists')) %}{{ item.item.name }} already configured.
-      {% else %}WARNING: could not enable {{ item.item.name }} (non-fatal, HTTP {{ r }}):
-      {{ (item.json | default(item.content | default(item.msg | default('no response', true), true), true)) | string | truncate(300, true, '...') }}
-      {% endif %}
-  loop: "{{ dt_settings_enable_oneagent_bizevents.results }}"
-  loop_control:
-    label: "{{ item.item.name }}"
+      {%- set lines = [] -%}
+      {%- if (dt_oneagent_features_existing.status | default(-1)) != 200 -%}
+      {%-   set _ = lines.append('WARNING: could not read existing OneAgent features (HTTP ' ~ (dt_oneagent_features_existing.status | default('n/a')) ~ '); tried to create them instead.') -%}
+      {%- endif -%}
+      {%- for f in dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'none') -%}
+      {%-   set _ = lines.append(f.name ~ ': already enabled.') -%}
+      {%- endfor -%}
+      {%- for r in (dt_oneagent_bizevent_create.results | default([])) + (dt_oneagent_bizevent_update.results | default([])) -%}
+      {%-   set verb = 'created' if r.item.action == 'create' else 'updated' -%}
+      {%-   if (r.status | default(-1)) in [200, 201] -%}
+      {%-     set _ = lines.append(r.item.name ~ ': enabled (' ~ verb ~ ').') -%}
+      {%-   else -%}
+      {%-     set _ = lines.append('WARNING: could not enable ' ~ r.item.name ~ ' (non-fatal, HTTP ' ~ (r.status | default(-1)) ~ '): '
+                ~ ((r.json | default(r.content | default(r.msg | default('no response', true), true), true)) | string | truncate(300, true, '...'))) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ lines }}
