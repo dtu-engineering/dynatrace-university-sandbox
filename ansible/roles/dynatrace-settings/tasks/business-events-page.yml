@@ -1,0 +1,53 @@
+---
+# Fetches one page of builtin:oneagent.features objects. Included from
+# business-events.yml, then includes itself until there is no nextPageKey (the schema holds more than
+# the 500-object page limit on sandbox tenants - 518 seen).
+# A follow-up page is requested with nextPageKey alone; the API rejects it
+# combined with the original query parameters.
+
+- name: Look up existing OneAgent feature settings (page {{ dt_oneagent_features_page + 1 }})
+  uri:
+    url: >-
+      {{ dynatrace_settings_api_url }}/settings/objects?{{
+         ('nextPageKey=' ~ (dt_oneagent_features_next_page | urlencode))
+         if dt_oneagent_features_next_page is not none
+         else 'schemaIds=builtin%3Aoneagent.features&scopes=environment&fields=objectId%2Cvalue&pageSize=500' }}
+    method: GET
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    return_content: true
+    timeout: 60
+  register: dt_oneagent_features_page_result
+  failed_when: false
+  until: >-
+    (dt_oneagent_features_page_result.status | default(-1)) >= 200
+    and (dt_oneagent_features_page_result.status | default(-1)) < 500
+    and (dt_oneagent_features_page_result.status | default(-1)) != 429
+  retries: "{{ network_task_retries | default(5) }}"
+  delay: "{{ network_task_delay | default(10) }}"
+
+- name: Collect OneAgent feature settings from this page
+  ansible.builtin.set_fact:
+    dt_oneagent_features_lookup_status: "{{ dt_oneagent_features_page_result.status | default(-1) }}"
+    dt_oneagent_features_lookup_error: >-
+      {{ (dt_oneagent_features_page_result.json | default(dt_oneagent_features_page_result.msg | default('no response', true), true))
+         | string | truncate(300, true, '...') }}
+    dt_oneagent_features_items: >-
+      {{ dt_oneagent_features_items
+         + (((dt_oneagent_features_page_result.json | default({})).get('items', []))
+            if (dt_oneagent_features_page_result.status | default(-1)) == 200 else []) }}
+    dt_oneagent_features_next_page: >-
+      {{ (dt_oneagent_features_page_result.json | default({})).get('nextPageKey')
+         if (dt_oneagent_features_page_result.status | default(-1)) == 200 else none }}
+    dt_oneagent_features_page: "{{ dt_oneagent_features_page + 1 }}"
+
+# Next page: this file includes itself (an included loop would evaluate every
+# item's condition before any page has been fetched). Capped at 20 pages.
+- name: Look up the next page of OneAgent feature settings
+  ansible.builtin.include_tasks: business-events-page.yml
+  when:
+    - dt_oneagent_features_next_page is not none
+    - dt_oneagent_features_next_page | length > 0
+    - (dt_oneagent_features_lookup_status | int) == 200
+    - (dt_oneagent_features_page | int) < 20

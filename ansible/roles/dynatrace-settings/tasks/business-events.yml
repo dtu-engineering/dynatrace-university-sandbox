@@ -5,9 +5,10 @@
 # demo apps (EasyTrade's .NET services need the .NET feature on before OneAgent
 # instruments them).
 #
-# Authentication: dynatrace_settings_auth_header (see access-token.yml) - the
-# platform token ("Bearer ...") when one was passed, otherwise the minted
-# settings access token ("Api-Token ...").
+# Authentication and URL: dynatrace_settings_auth_header and
+# dynatrace_settings_api_url (see access-token.yml). With a platform token that
+# is "Bearer <token>" against {apps-url}/platform/classic/environment-api/v2;
+# with a classic token, the minted "Api-Token" against {environment-url}/api/v2.
 #
 # Tenants can already hold an object for a feature key - often disabled (seen
 # for the Java, Go and .NET business-event keys). Creating a second object for
@@ -33,23 +34,18 @@
       - name: .NET Business Events [Opt-In]
         key: SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING
 
-- name: Look up existing OneAgent feature settings
-  uri:
-    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects?schemaIds=builtin%3Aoneagent.features&scopes=environment&fields=objectId%2Cvalue&pageSize=500"
-    method: GET
-    headers:
-      Accept: "application/json; charset=utf-8"
-      Authorization: "{{ dynatrace_settings_auth_header }}"
-    return_content: true
-    timeout: 60
-  register: dt_oneagent_features_existing
-  failed_when: false
-  until: >-
-    (dt_oneagent_features_existing.status | default(-1)) >= 200
-    and (dt_oneagent_features_existing.status | default(-1)) < 500
-    and (dt_oneagent_features_existing.status | default(-1)) != 429
-  retries: "{{ network_task_retries | default(5) }}"
-  delay: "{{ network_task_delay | default(10) }}"
+- name: Start the OneAgent feature settings lookup
+  ansible.builtin.set_fact:
+    dt_oneagent_features_items: []
+    dt_oneagent_features_next_page: null
+    dt_oneagent_features_page: 0
+    dt_oneagent_features_lookup_status: 200
+    dt_oneagent_features_lookup_error: ""
+
+# Reads every page: business-events-page.yml includes itself while there is a
+# nextPageKey and the last page succeeded (at most 20 pages = 10,000 objects).
+- name: Look up existing OneAgent feature settings (all pages)
+  ansible.builtin.include_tasks: business-events-page.yml
 
 # If the lookup failed, nothing is known to exist and every feature is created
 # (the create then reports its own error if the tenant rejects it).
@@ -57,8 +53,8 @@
   ansible.builtin.set_fact:
     dt_oneagent_bizevent_plan: >-
       {%- set existing = {} -%}
-      {%- if (dt_oneagent_features_existing.status | default(-1)) == 200 -%}
-      {%-   for o in (dt_oneagent_features_existing.json | default({})).get('items', []) -%}
+      {%- if (dt_oneagent_features_lookup_status | int) == 200 -%}
+      {%-   for o in dt_oneagent_features_items -%}
       {%-     set _ = existing.update({o.value.key: o}) -%}
       {%-   endfor -%}
       {%- endif -%}
@@ -77,7 +73,7 @@
 
 - name: Create OneAgent business event features
   uri:
-    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
+    url: "{{ dynatrace_settings_api_url }}/settings/objects"
     method: POST
     headers:
       Accept: "application/json; charset=utf-8"
@@ -109,7 +105,7 @@
 
 - name: Update existing OneAgent business event features
   uri:
-    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects/{{ item.objectId }}"
+    url: "{{ dynatrace_settings_api_url }}/settings/objects/{{ item.objectId }}"
     method: PUT
     headers:
       Accept: "application/json; charset=utf-8"
@@ -141,8 +137,8 @@
   ansible.builtin.debug:
     msg: >-
       {%- set lines = [] -%}
-      {%- if (dt_oneagent_features_existing.status | default(-1)) != 200 -%}
-      {%-   set _ = lines.append('WARNING: could not read existing OneAgent features (HTTP ' ~ (dt_oneagent_features_existing.status | default('n/a')) ~ '); tried to create them instead.') -%}
+      {%- if (dt_oneagent_features_lookup_status | int) != 200 -%}
+      {%-   set _ = lines.append('WARNING: could not read existing OneAgent features (HTTP ' ~ dt_oneagent_features_lookup_status ~ ': ' ~ dt_oneagent_features_lookup_error ~ '); tried to create them instead.') -%}
       {%- endif -%}
       {%- for f in dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'none') -%}
       {%-   set _ = lines.append(f.name ~ ': already enabled.') -%}

@@ -21,6 +21,8 @@
   set_fact:
     dynatrace_settings_token: "{{ dynatrace_settings_token_result.json.token }}"
     dynatrace_settings_auth_header: "Api-Token {{ dynatrace_settings_token_result.json.token }}"
+    # Base URL of the Environment API v2 for settings calls (append /settings/objects).
+    dynatrace_settings_api_url: "{{ dynatrace_environment_url | regex_replace('/+$', '') }}/api/v2"
   when: not dynatrace_use_platform_token
 
 # The platform token already carries settings.read/settings.write/
@@ -30,4 +32,9 @@
   set_fact:
     dynatrace_settings_token: "{{ dynatrace_environment_token }}"
     dynatrace_settings_auth_header: "Bearer {{ dynatrace_environment_token }}"
+    # With a platform token, Environment API v2 is served under the apps URL.
+    # {environment_url}/api/v2/settings/objects answers 404 "No schema with
+    # topic identifier 'builtin:oneagent.features'" for the platform token,
+    # while this path accepts it (confirmed on a sandbox tenant).
+    dynatrace_settings_api_url: "{{ dynatrace_apps_url }}/platform/classic/environment-api/v2"
   when: dynatrace_use_platform_token
