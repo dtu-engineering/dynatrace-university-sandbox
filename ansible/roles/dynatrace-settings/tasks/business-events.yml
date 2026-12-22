@@ -1,77 +1,58 @@
 ---
-# Enables the OneAgent business-event capture features (builtin:oneagent.features).
-#
-# Runs as part of dynatrace-settings, i.e. before the Dynatrace Operator and the
-# demo apps (EasyTrade's .NET services need the .NET feature on before OneAgent
-# instruments them).
-#
-# Authentication and URL: dynatrace_settings_auth_header and
-# dynatrace_settings_api_url (see access-token.yml). With a platform token that
-# is "Bearer <token>" against {apps-url}/platform/classic/environment-api/v2;
-# with a classic token, the minted "Api-Token" against {environment-url}/api/v2.
-#
-# Tenants can already hold an object for a feature key - often disabled (seen
-# for the Java, Go and .NET business-event keys). Creating a second object for
-# the same key is rejected, so this looks up the existing objects first and:
-#   - leaves a feature alone if it already has the wanted value,
-#   - updates (PUT) an existing object that differs,
-#   - creates (POST) the object only if the tenant has none.
-#
-# The schema requires instrumentation to be on whenever a feature is enabled
-# ("In case instrumentation is turned off also the feature needs to be turned
-# off"), so every feature here sets both to true.
-#
-# Every request is retried on transient errors (connection failures, 429, 5xx)
-# and is non-fatal: a failure is reported as a WARNING and the build continues.
 
-- name: Set the OneAgent business event features to enable
-  ansible.builtin.set_fact:
-    dt_oneagent_bizevent_features:
-      - name: Node.js Business Events
-        key: SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING
-      - name: Webserver Business Events
-        key: SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING
-      - name: .NET Business Events [Opt-In]
-        key: SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING
+- name: Enable OneAgent Feature - Node.js Business Events
+  uri:
+    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
+    method: POST
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Content-Type: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    body:
+      - schemaId: "builtin:oneagent.features"
+        schemaVersion: "1.5.10"
+        scope: "environment"
+        value:
+          enabled: true
+          instrumentation: true
+          key: "SENSOR_NODEJS_BIZEVENTS_HTTP_INCOMING"
+    body_format: json
+    return_content: true
+    status_code: [200, 201, 409]
+  register: dt_settings_enable_oneagent_nodejs_bizevents
+  failed_when: false
 
-- name: Start the OneAgent feature settings lookup
-  ansible.builtin.set_fact:
-    dt_oneagent_features_items: []
-    dt_oneagent_features_next_page: null
-    dt_oneagent_features_page: 0
-    dt_oneagent_features_lookup_status: 200
-    dt_oneagent_features_lookup_error: ""
+- name: Enable OneAgent Feature - Webserver Business Events
+  uri:
+    url: "{{ dynatrace_environment_url }}/api/v2/settings/objects"
+    method: POST
+    headers:
+      Accept: "application/json; charset=utf-8"
+      Content-Type: "application/json; charset=utf-8"
+      Authorization: "{{ dynatrace_settings_auth_header }}"
+    body:
+      - schemaId: "builtin:oneagent.features"
+        schemaVersion: "1.5.10"
+        scope: "environment"
+        value:
+          enabled: true
+          instrumentation: true
+          key: "SENSOR_WEBSERVER_BIZEVENTS_HTTP_INCOMING"
+    body_format: json
+    return_content: true
+    status_code: [200, 201, 409]
+  register: dt_settings_enable_oneagent_webserver_bizevents
+  failed_when: false
 
-# Reads every page: business-events-page.yml includes itself while there is a
-# nextPageKey and the last page succeeded (at most 20 pages = 10,000 objects).
-- name: Look up existing OneAgent feature settings (all pages)
-  ansible.builtin.include_tasks: business-events-page.yml
-
-# If the lookup failed, nothing is known to exist and every feature is created
-# (the create then reports its own error if the tenant rejects it).
-- name: Work out which OneAgent business event features to create or update
-  ansible.builtin.set_fact:
-    dt_oneagent_bizevent_plan: >-
-      {%- set existing = {} -%}
-      {%- if (dt_oneagent_features_lookup_status | int) == 200 -%}
-      {%-   for o in dt_oneagent_features_items -%}
-      {%-     set _ = existing.update({o.value.key: o}) -%}
-      {%-   endfor -%}
-      {%- endif -%}
-      {%- set plan = [] -%}
-      {%- for f in dt_oneagent_bizevent_features -%}
-      {%-   set cur = existing.get(f.key) -%}
-      {%-   if cur is none -%}
-      {%-     set _ = plan.append(f | combine({'action': 'create'})) -%}
-      {%-   elif (cur.value.enabled | bool) and (cur.value.instrumentation | bool) -%}
-      {%-     set _ = plan.append(f | combine({'action': 'none'})) -%}
-      {%-   else -%}
-      {%-     set _ = plan.append(f | combine({'action': 'update', 'objectId': cur.objectId})) -%}
-      {%-   endif -%}
-      {%- endfor -%}
-      {{ plan }}
-
-- name: Create OneAgent business event features
+# .NET Business Events [Opt-In]. Unlike the two above:
+#   - instrumentation must be true: the schema rejects enabled=true with
+#     instrumentation=false ("In case instrumentation is turned off also the
+#     feature needs to be turned off").
+#   - it uses dynatrace_settings_api_url (see access-token.yml): with a platform
+#     token, {environment_url}/api/v2/settings/objects answers 404 "No schema
+#     with topic identifier 'builtin:oneagent.features'"; the apps URL path works.
+#   - transient failures (connection errors, 429, 5xx) are retried. Still non-fatal.
+- name: Enable OneAgent Feature - .NET Business Events
   uri:
     url: "{{ dynatrace_settings_api_url }}/settings/objects"
     method: POST
@@ -86,70 +67,27 @@
         value:
           enabled: true
           instrumentation: true
-          key: "{{ item.key }}"
+          key: "SENSOR_DOTNET_BIZEVENTS_HTTP_INCOMING"
     body_format: json
     return_content: true
-    status_code: [200, 201]
+    status_code: [200, 201, 409]
     timeout: 60
-  loop: "{{ dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'create') | list }}"
-  loop_control:
-    label: "{{ item.name }}"
-  register: dt_oneagent_bizevent_create
+  register: dt_settings_enable_oneagent_dotnet_bizevents
   failed_when: false
   until: >-
-    (dt_oneagent_bizevent_create.status | default(-1)) >= 200
-    and (dt_oneagent_bizevent_create.status | default(-1)) < 500
-    and (dt_oneagent_bizevent_create.status | default(-1)) != 429
+    (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) >= 200
+    and (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) < 500
+    and (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) != 429
   retries: "{{ network_task_retries | default(5) }}"
   delay: "{{ network_task_delay | default(10) }}"
 
-- name: Update existing OneAgent business event features
-  uri:
-    url: "{{ dynatrace_settings_api_url }}/settings/objects/{{ item.objectId }}"
-    method: PUT
-    headers:
-      Accept: "application/json; charset=utf-8"
-      Content-Type: "application/json; charset=utf-8"
-      Authorization: "{{ dynatrace_settings_auth_header }}"
-    body:
-      value:
-        enabled: true
-        instrumentation: true
-        key: "{{ item.key }}"
-    body_format: json
-    return_content: true
-    status_code: [200]
-    timeout: 60
-  loop: "{{ dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'update') | list }}"
-  loop_control:
-    label: "{{ item.name }}"
-  register: dt_oneagent_bizevent_update
-  failed_when: false
-  until: >-
-    (dt_oneagent_bizevent_update.status | default(-1)) >= 200
-    and (dt_oneagent_bizevent_update.status | default(-1)) < 500
-    and (dt_oneagent_bizevent_update.status | default(-1)) != 429
-  retries: "{{ network_task_retries | default(5) }}"
-  delay: "{{ network_task_delay | default(10) }}"
-
-# These calls are non-fatal, so surface the outcome in the log instead of hiding it.
-- name: Report OneAgent business event feature results
+- name: Report OneAgent Feature - .NET Business Events result
   ansible.builtin.debug:
     msg: >-
-      {%- set lines = [] -%}
-      {%- if (dt_oneagent_features_lookup_status | int) != 200 -%}
-      {%-   set _ = lines.append('WARNING: could not read existing OneAgent features (HTTP ' ~ dt_oneagent_features_lookup_status ~ ': ' ~ dt_oneagent_features_lookup_error ~ '); tried to create them instead.') -%}
-      {%- endif -%}
-      {%- for f in dt_oneagent_bizevent_plan | selectattr('action', 'equalto', 'none') -%}
-      {%-   set _ = lines.append(f.name ~ ': already enabled.') -%}
-      {%- endfor -%}
-      {%- for r in (dt_oneagent_bizevent_create.results | default([])) + (dt_oneagent_bizevent_update.results | default([])) -%}
-      {%-   set verb = 'created' if r.item.action == 'create' else 'updated' -%}
-      {%-   if (r.status | default(-1)) in [200, 201] -%}
-      {%-     set _ = lines.append(r.item.name ~ ': enabled (' ~ verb ~ ').') -%}
-      {%-   else -%}
-      {%-     set _ = lines.append('WARNING: could not enable ' ~ r.item.name ~ ' (non-fatal, HTTP ' ~ (r.status | default(-1)) ~ '): '
-                ~ ((r.json | default(r.content | default(r.msg | default('no response', true), true), true)) | string | truncate(300, true, '...'))) -%}
-      {%-   endif -%}
-      {%- endfor -%}
-      {{ lines }}
+      {{ '.NET Business Events enabled.'
+         if (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) in [200, 201]
+         else 'WARNING: could not enable .NET Business Events (non-fatal, HTTP '
+              ~ (dt_settings_enable_oneagent_dotnet_bizevents.status | default(-1)) ~ '): '
+              ~ ((dt_settings_enable_oneagent_dotnet_bizevents.json
+                  | default(dt_settings_enable_oneagent_dotnet_bizevents.msg | default('no response', true), true))
+                 | string | truncate(300, true, '...')) }}
