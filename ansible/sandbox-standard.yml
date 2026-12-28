@@ -98,6 +98,28 @@
             - easytrade_enabled | default(true) | bool
             - dynatrace_feature_management_app_enabled | default(true) | bool
 
+        # TEMPORARY (Feature Management preview): after the app is installed,
+        # create the easytrade project + every flag (off), read the Development
+        # server SDK key, then set it for easytrade and restart its flag-reading
+        # services. Non-fatal; skipped if easytrade failed to deploy.
+        - name: Provision easytrade in Feature Management (TEMPORARY)
+          include_role:
+            name: dynatrace-settings
+            tasks_from: feature-management-easytrade.yml
+          when:
+            - easytrade_enabled | default(true) | bool
+            - easytrade_fm_provision_enabled | default(true) | bool
+            - "'easytrade' not in (sandbox_failed_apps | default([]))"
+
+        - name: Set easytrade Feature Management SDK key (TEMPORARY)
+          include_role:
+            name: easytrade
+            tasks_from: feature-management-key.yml
+          when:
+            - easytrade_enabled | default(true) | bool
+            - "'easytrade' not in (sandbox_failed_apps | default([]))"
+            - (easytrade_fm_sdk_key_provisioned | default('')) | length > 0
+
         - name: Display access links
           include_role:
             name: display-links

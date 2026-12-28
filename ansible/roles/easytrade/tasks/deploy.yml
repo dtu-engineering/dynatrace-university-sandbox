@@ -18,22 +18,43 @@
   register: easytrade_ns
   changed_when: "'created' in easytrade_ns.stdout"
 
-# Feature Management SDK key (easytrade v3+): kept in our own Secret so it never
-# lands in helm values/release history. Only created when a key is supplied;
-# without it the chart renders its own Secret with an empty key and easytrade
-# runs with every flag off.
-- name: Create Easytrade Feature Management SDK key Secret
+# Feature Management SDK key (easytrade v3+). The services read DT_FM_SDK_KEY
+# from this Secret, which the role owns (never Helm, so a Helm upgrade can't
+# delete it and the key stays out of helm values/release history). It is named
+# differently from the chart's own "<release>-feature-management" Secret.
+#   - easytrade_fm_sdk_key set  -> written (overwrites)
+#   - otherwise                 -> created empty only if missing, so a key set
+#     later (feature-management-key.yml, or by hand) survives a playbook rerun.
+# An empty key means easytrade runs with every flag off.
+- name: Ensure Easytrade Feature Management SDK key Secret
   ansible.builtin.shell: |
-    kubectl -n "{{ easytrade_namespace }}" create secret generic "{{ easytrade_fm_secret_name }}" \
-      --from-literal=sdkKey="$DT_FM_SDK_KEY" \
-      --dry-run=client -o yaml | kubectl apply -f -
+    set -o pipefail
+    if [ -n "$DT_FM_SDK_KEY" ]; then
+      kubectl -n "{{ easytrade_namespace }}" create secret generic "{{ easytrade_fm_secret_name }}" \
+        --from-literal=sdkKey="$DT_FM_SDK_KEY" \
+        --dry-run=client -o yaml | kubectl apply -f -
+    elif ! kubectl -n "{{ easytrade_namespace }}" get secret "{{ easytrade_fm_secret_name }}" >/dev/null 2>&1; then
+      kubectl apply -f - <<'MANIFEST'
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: {{ easytrade_fm_secret_name }}
+      namespace: {{ easytrade_namespace }}
+    type: Opaque
+    stringData:
+      sdkKey: ""
+    MANIFEST
+    else
+      echo "secret/{{ easytrade_fm_secret_name }} unchanged"
+    fi
+  args:
+    executable: /bin/bash
   environment:
     KUBECONFIG: "{{ kubeconfig_path }}"
     DT_FM_SDK_KEY: "{{ easytrade_fm_sdk_key }}"
   register: easytrade_fm_secret
   changed_when: "'unchanged' not in easytrade_fm_secret.stdout"
   no_log: true
-  when: easytrade_fm_sdk_key | length > 0
 
 - name: Install Easytrade Helm chart
   ansible.builtin.shell: |
@@ -42,7 +63,7 @@
       --namespace "{{ easytrade_namespace }}" \
       --create-namespace \
       --set global.image.tag="{{ easytrade_image_tag }}" \
-      {{ ('--set global.featureManagement.existingSecret.name=' ~ (easytrade_fm_secret_name | quote)) if (easytrade_fm_sdk_key | length > 0) else '' }} \
+      --set global.featureManagement.existingSecret.name="{{ easytrade_fm_secret_name }}" \
       --wait \
       --timeout 20m
   environment:
@@ -60,12 +81,11 @@
 # key on an existing install needs the flag-reading services restarted.
 - name: Restart Easytrade flag-reading services after SDK key change
   ansible.builtin.shell: |
-    kubectl -n "{{ easytrade_namespace }}" rollout restart deployment \
-      easytrade-broker-service easytrade-background-service \
-      easytrade-credit-card-order-service easytrade-offer-service
+    kubectl -n "{{ easytrade_namespace }}" rollout restart deployment {{ easytrade_fm_flag_services | join(' ') }}
   environment:
     KUBECONFIG: "{{ kubeconfig_path }}"
   when:
+    - easytrade_fm_sdk_key | length > 0
     - easytrade_fm_secret is changed
     # helm prints "STATUS: deployed" for both install and upgrade; a fresh
     # install (REVISION: 1) already started the pods with the new key.

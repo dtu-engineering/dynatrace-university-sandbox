@@ -1,0 +1,59 @@
+---
+# TEMPORARY (Feature Management preview): called late in the playbook, after
+# dynatrace-settings' feature-management-easytrade.yml has provisioned the
+# project and read its server SDK key. Writes the key into the role-owned
+# Secret (easytrade_fm_secret_name) and restarts the services that read
+# DT_FM_SDK_KEY at startup.
+#
+# Required var: easytrade_fm_sdk_key_provisioned (never logged).
+# Non-fatal: easytrade keeps running with every flag off if this fails.
+
+- name: Set easytrade Feature Management SDK key (TEMPORARY, non-fatal)
+  block:
+    - name: Write the SDK key to the easytrade Secret
+      ansible.builtin.shell: |
+        set -o pipefail
+        kubectl -n "{{ easytrade_namespace }}" create secret generic "{{ easytrade_fm_secret_name }}" \
+          --from-literal=sdkKey="$DT_FM_SDK_KEY" \
+          --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig_path }}"
+        DT_FM_SDK_KEY: "{{ easytrade_fm_sdk_key_provisioned }}"
+      register: easytrade_fm_key_secret
+      changed_when: "'unchanged' not in easytrade_fm_key_secret.stdout"
+      no_log: true
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+      until: easytrade_fm_key_secret is succeeded
+
+    - name: Restart easytrade flag-reading services to pick up the SDK key
+      ansible.builtin.shell: |
+        kubectl -n "{{ easytrade_namespace }}" rollout restart deployment {{ easytrade_fm_flag_services | join(' ') }}
+      environment:
+        KUBECONFIG: "{{ kubeconfig_path }}"
+      when: easytrade_fm_key_secret is changed
+
+    - name: Wait for easytrade flag-reading services to roll out
+      ansible.builtin.shell: |
+        for d in {{ easytrade_fm_flag_services | join(' ') }}; do
+          kubectl -n "{{ easytrade_namespace }}" rollout status deployment "$d" --timeout=5m || exit 1
+        done
+      environment:
+        KUBECONFIG: "{{ kubeconfig_path }}"
+      changed_when: false
+      when: easytrade_fm_key_secret is changed
+
+    - name: Report easytrade Feature Management SDK key result
+      ansible.builtin.debug:
+        msg: >-
+          easytrade Feature Management SDK key
+          {{ 'set; flag-reading services restarted' if easytrade_fm_key_secret is changed else 'already set (unchanged)' }}.
+
+  rescue:
+    - name: Setting the easytrade SDK key failed (non-fatal)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: could not set the easytrade Feature Management SDK key (non-fatal); easytrade keeps
+          running with every flag off: {{ ansible_failed_result.msg | default('unknown error') | string | truncate(300, true, '...') }}

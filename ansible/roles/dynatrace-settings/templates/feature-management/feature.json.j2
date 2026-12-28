@@ -1,0 +1,29 @@
+{# Feature + its single flag, rendered per item of easytrade_fm_features.
+   Shape modelled on the Feature Management v0.1 feature object (GET response
+   captured from a tenant): feature-level variants carry key/name/displayOrder,
+   the flag maps each variant key to its value. The first variant is the
+   off / default one. #}
+{
+  "key": {{ item.key | to_json }},
+  "name": {{ item.key | to_json }},
+  "description": {{ item.description | default('') | to_json }},
+  "type": {{ item.type | to_json }},
+  "flags": [
+    {
+      "key": {{ item.key | to_json }},
+      "name": {{ item.key | to_json }},
+      "description": "",
+      "type": {{ item.flag_type | to_json }},
+      "variants": {
+{% for v in item.variants %}
+        {{ v.key | to_json }}: {{ v.value | to_json }}{{ "," if not loop.last else "" }}
+{% endfor %}
+      }
+    }
+  ],
+  "variants": [
+{% for v in item.variants %}
+    { "key": {{ v.key | to_json }}, "name": {{ v.key | to_json }}, "displayOrder": {{ loop.index0 }} }{{ "," if not loop.last else "" }}
+{% endfor %}
+  ]
+}

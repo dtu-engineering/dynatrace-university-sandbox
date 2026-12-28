@@ -1,0 +1,158 @@
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# TEMPORARY (Feature Management preview): provisions easytrade in the
+# Feature Management app, run after the app is installed (late in the
+# playbook):
+#   1. create project  easytrade_fm_project_key
+#   2. create every flag in easytrade_fm_features (all off)
+#   3. read the release stage's server SDK key -> easytrade_fm_sdk_key_provisioned
+# The easytrade role (tasks_from: feature-management-key.yml) then stores the
+# key in its Secret and restarts the flag-reading services.
+#
+# API (Feature Management v0.1, platform token as Bearer, apps URL):
+#   POST {base}/projects                                         confirmed on a tenant
+#   GET  {base}/projects/{p}/release-stages/{stage}/sdk-keys     confirmed on a tenant
+#        -> { "server": [ { "sdkKey": ... } ], "web": [...], "mobile": [...] }
+#   POST {base}/projects/{p}/features                            path and body
+#        modelled on the feature object the API returns; not yet confirmed
+# Existing project / flags (HTTP 409) are left as they are. Transient errors
+# (connection, 429, 5xx) are retried; anything else is logged and never fails
+# the playbook. The SDK key is never logged.
+# ─────────────────────────────────────────────────────────────────────────────
+
+- name: Provision easytrade in Feature Management (TEMPORARY, non-fatal)
+  block:
+    - name: Resolve Dynatrace token type, apps URL and settings credentials
+      ansible.builtin.include_tasks: api-prereqs.yml
+      when: not (dynatrace_settings_api_ready | default(false) | bool)
+
+    - name: Require a platform token for the Feature Management API
+      ansible.builtin.fail:
+        msg: "Feature Management API needs a platform token (dt0s16.); a classic access token was provided."
+      when: not (dynatrace_use_platform_token | bool)
+
+    - name: Set Feature Management API URL
+      ansible.builtin.set_fact:
+        easytrade_fm_api_url: "{{ dynatrace_apps_url }}{{ easytrade_fm_api_base }}"
+        easytrade_fm_sdk_key_provisioned: ""
+
+    # STEP 1 - project
+    - name: Create Feature Management project '{{ easytrade_fm_project_key }}'
+      ansible.builtin.uri:
+        url: "{{ easytrade_fm_api_url }}/projects"
+        method: POST
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        body:
+          key: "{{ easytrade_fm_project_key }}"
+          name: "{{ easytrade_fm_project_name }}"
+          description: "{{ easytrade_fm_project_description }}"
+        body_format: json
+        return_content: true
+        status_code: [200, 201, 409]
+        timeout: 60
+      register: easytrade_fm_project
+      failed_when: false
+      until: >-
+        (easytrade_fm_project.status | default(-1)) >= 200
+        and (easytrade_fm_project.status | default(-1)) < 500
+        and (easytrade_fm_project.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+
+    - name: Stop if the project could not be created
+      ansible.builtin.fail:
+        msg: >-
+          Create project returned HTTP {{ easytrade_fm_project.status | default(-1) }}:
+          {{ (easytrade_fm_project.json | default(easytrade_fm_project.msg | default('no response', true), true))
+             | string | truncate(300, true, '...') }}
+      when: (easytrade_fm_project.status | default(-1)) not in [200, 201, 409]
+
+    - name: Report project result
+      ansible.builtin.debug:
+        msg: >-
+          Feature Management project '{{ easytrade_fm_project_key }}'
+          {{ 'already exists' if easytrade_fm_project.status == 409 else 'created' }}.
+
+    # STEP 2 - flags (all off)
+    - name: Create easytrade feature flags (off)
+      ansible.builtin.uri:
+        url: "{{ easytrade_fm_api_url }}/projects/{{ easytrade_fm_project_key }}/features"
+        method: POST
+        headers:
+          Accept: "application/json"
+          Content-Type: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        body: "{{ lookup('ansible.builtin.template', 'feature-management/feature.json.j2') | from_json }}"
+        body_format: json
+        return_content: true
+        status_code: [200, 201, 409]
+        timeout: 60
+      loop: "{{ easytrade_fm_features }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: easytrade_fm_flags
+      failed_when: false
+      until: >-
+        (easytrade_fm_flags.status | default(-1)) >= 200
+        and (easytrade_fm_flags.status | default(-1)) < 500
+        and (easytrade_fm_flags.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+
+    - name: Report flag results
+      ansible.builtin.debug:
+        msg: >-
+          {% for r in easytrade_fm_flags.results %}{{ r.item.key }}:
+          {{ 'created' if r.status | default(-1) in [200, 201]
+             else 'already exists' if r.status | default(-1) == 409
+             else 'WARNING HTTP ' ~ (r.status | default(-1)) ~ ' '
+                  ~ ((r.json | default(r.msg | default('no response', true), true)) | string | truncate(200, true, '...')) }}{{ ' | ' if not loop.last else '' }}{% endfor %}
+
+    # STEP 3 - server SDK key for the release stage
+    - name: Get '{{ easytrade_fm_release_stage }}' SDK keys
+      ansible.builtin.uri:
+        url: "{{ easytrade_fm_api_url }}/projects/{{ easytrade_fm_project_key }}/release-stages/{{ easytrade_fm_release_stage }}/sdk-keys"
+        method: GET
+        headers:
+          Accept: "application/json"
+          Authorization: "Bearer {{ dynatrace_environment_token }}"
+        return_content: true
+        status_code: [200]
+        timeout: 60
+      register: easytrade_fm_sdk_keys
+      no_log: true
+      failed_when: false
+      until: >-
+        (easytrade_fm_sdk_keys.status | default(-1)) >= 200
+        and (easytrade_fm_sdk_keys.status | default(-1)) < 500
+        and (easytrade_fm_sdk_keys.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+
+    - name: Extract the server SDK key
+      ansible.builtin.set_fact:
+        easytrade_fm_sdk_key_provisioned: >-
+          {{ ((easytrade_fm_sdk_keys.json | default({}, true)).server | default([], true)
+              | map(attribute='sdkKey') | select | list | first) | default('', true) }}
+      no_log: true
+
+    - name: Stop if no server SDK key was returned
+      ansible.builtin.fail:
+        msg: >-
+          No server SDK key for project '{{ easytrade_fm_project_key }}', stage
+          '{{ easytrade_fm_release_stage }}' (HTTP {{ easytrade_fm_sdk_keys.status | default(-1) }}).
+      when: easytrade_fm_sdk_key_provisioned | length == 0
+
+    - name: Report SDK key result
+      ansible.builtin.debug:
+        msg: "Got the '{{ easytrade_fm_release_stage }}' server SDK key for easytrade (not shown)."
+
+  rescue:
+    - name: easytrade Feature Management provisioning failed (non-fatal)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: easytrade Feature Management provisioning skipped (non-fatal); easytrade keeps
+          running with every flag off: {{ ansible_failed_result.msg | default('unknown error') | string | truncate(300, true, '...') }}

@@ -15,4 +15,12 @@ easytrade_remote_origin: "https://github.com/Dynatrace/easytrade.git"
 # ENABLE_* env vars (all flags off).
 # See docs/feature-management/index.md in the easytrade repo.
 easytrade_fm_sdk_key: ""
-easytrade_fm_secret_name: "easytrade-feature-management"
+# Role-owned Secret; must differ from the chart's own "<release>-feature-management".
+easytrade_fm_secret_name: "easytrade-fm-sdk-key"
+
+# Deployments that read DT_FM_SDK_KEY at startup (restarted when it changes).
+easytrade_fm_flag_services:
+  - easytrade-broker-service
+  - easytrade-background-service
+  - easytrade-credit-card-order-service
+  - easytrade-offer-service

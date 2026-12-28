@@ -63,3 +63,79 @@ dynatrace_hub_subscription_description: "TEMPORARY - Feature Management preview 
 # above has had time to activate. Set false to skip.
 dynatrace_feature_management_app_enabled: true
 dynatrace_feature_management_app_id: "dynatrace.feature.management"
+
+# ── easytrade Feature Management project (TEMPORARY) ────────────────────────
+# TEMPORARY with the preview: after the Feature Management app is installed,
+# tasks/feature-management-easytrade.yml creates this project, creates every
+# flag from easytrade's docs/feature-management/index.md (all off), and reads
+# the Development stage's server SDK key into easytrade_fm_sdk_key_provisioned.
+# Uses the platform token (Bearer) against the apps URL; non-fatal.
+easytrade_fm_provision_enabled: true
+easytrade_fm_api_base: "/platform/feature-management/v0.1"
+easytrade_fm_project_key: "easytrade"
+easytrade_fm_project_name: "easytrade"
+easytrade_fm_project_description: "easytrade"
+easytrade_fm_release_stage: "development"
+
+# Flag keys must match easytrade exactly (services look flags up by key).
+# The first variant of each is the off / default value.
+easytrade_fm_bool_variants: &easytrade_fm_bool_variants
+  - { key: disabled, value: false }
+  - { key: enabled, value: true }
+
+easytrade_fm_features:
+  - key: db_not_responding
+    type: OPS
+    flag_type: BOOLEAN
+    description: "broker-service: trade creation fails with a database error"
+    variants: *easytrade_fm_bool_variants
+  - key: ergo_aggregator_slowdown
+    type: OPS
+    flag_type: BOOLEAN
+    description: "offer-service: 2 of 5 aggregator platforms get slow responses and pause"
+    variants: *easytrade_fm_bool_variants
+  - key: factory_crisis
+    type: OPS
+    flag_type: BOOLEAN
+    description: "background-service: card factory stops, credit-card orders stall"
+    variants: *easytrade_fm_bool_variants
+  - key: credit_card_meltdown
+    type: OPS
+    flag_type: BOOLEAN
+    description: "credit-card-order-service: latest order status throws division by zero"
+    variants: *easytrade_fm_bool_variants
+  - key: credit_card_memory_leak
+    type: OPS
+    flag_type: BOOLEAN
+    description: "credit-card-order-service: heap leaks until the JVM OOMs and restarts"
+    variants: *easytrade_fm_bool_variants
+  - key: high_cpu_usage
+    type: OPS
+    flag_type: BOOLEAN
+    description: "broker-service slows down and burns CPU; on Kubernetes its CPU limit is lowered"
+    variants: *easytrade_fm_bool_variants
+  - key: credit_card_validation
+    type: OPS
+    flag_type: BOOLEAN
+    description: "broker-service: deposits/withdrawals validated against the mainframe first"
+    variants: *easytrade_fm_bool_variants
+  # Use cases (account ID is the targeting key).
+  - key: trading_signals
+    type: RELEASE
+    flag_type: STRING
+    description: "Buy/Hold/Sell badges on Instruments; v1 is the slow release, v2 the fix"
+    variants:
+      - { key: "off", value: "off" }
+      - { key: "v1", value: "v1" }
+      - { key: "v2", value: "v2" }
+  # Number: largest quick-buy order value in dollars. easytrade treats a missing
+  # flag as "no limit"; there is no documented default value, so the off variant
+  # is a limit no order reaches. 100000 / 100 follow docs/use-cases/order-limit.md.
+  - key: quick_buy_order_limit
+    type: CONFIGURATION
+    flag_type: NUMBER
+    description: "Quick buys worth more than this (USD) are rejected with HTTP 400"
+    variants:
+      - { key: "no_limit", value: 1000000000 }
+      - { key: "limit_100000", value: 100000 }
+      - { key: "limit_100", value: 100 }
