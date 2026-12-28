@@ -1,8 +1,18 @@
 ---
 easytrade_enabled: true
 easytrade_namespace: "easytrade"
-easytrade_release_version: "v2.0.3"
-# The chart defaults images to ":latest", which in the registry is now an old
-# 1.x build (no /livez, /readyz) and crash-loops against the v2 chart. Pin it.
-easytrade_image_tag: "2.0.3"
+# https://github.com/Dynatrace/easytrade/releases/tag/v3.1.0
+easytrade_release_version: "v3.1.0"
+# The chart defaults images to ":latest" (global.image.tag). Always pin to the
+# image tag that matches the cloned chart release (git tag without the "v").
+easytrade_image_tag: "3.1.0"
 easytrade_remote_origin: "https://github.com/Dynatrace/easytrade.git"
+
+# Dynatrace Feature Management (easytrade v3+). The services read the server-side
+# SDK key from DT_FM_SDK_KEY, which the chart sources from a Secret
+# (global.featureManagement.existingSecret). When the key is empty, we skip our
+# Secret, the chart renders an empty one, and easytrade falls back to the
+# ENABLE_* env vars (all flags off).
+# See docs/feature-management/index.md in the easytrade repo.
+easytrade_fm_sdk_key: ""
+easytrade_fm_secret_name: "easytrade-feature-management"
