@@ -27,6 +27,18 @@
           include_vars:
             file: ./ansible_config_vars.yml
 
+        # TEMPORARY (Feature Management preview, for EasyTrade v3): subscribe the
+        # tenant to the preview Hub channel first, since a new subscription can
+        # take up to ~30 minutes to activate. Non-fatal. The app is installed
+        # near the end (see "Install Feature Management app" below).
+        - name: Subscribe to Feature Management preview Hub channel (TEMPORARY)
+          include_role:
+            name: dynatrace-settings
+            tasks_from: early.yml
+          when:
+            - easytrade_enabled | default(true) | bool
+            - dynatrace_hub_subscription_enabled | default(true) | bool
+
         - name: Deploy Kubernetes base
           include_role:
             name: kubernetes
@@ -74,6 +86,17 @@
           vars:
             app_role: unguard
           when: unguard_enabled | default(true) | bool
+
+        # TEMPORARY (Feature Management preview): installed as late as possible
+        # so the Hub channel subscription made at the start has time to activate.
+        # Non-fatal; needs the platform token.
+        - name: Install Feature Management app (TEMPORARY)
+          include_role:
+            name: dynatrace-settings
+            tasks_from: feature-management-app.yml
+          when:
+            - easytrade_enabled | default(true) | bool
+            - dynatrace_feature_management_app_enabled | default(true) | bool
 
         - name: Display access links
           include_role:

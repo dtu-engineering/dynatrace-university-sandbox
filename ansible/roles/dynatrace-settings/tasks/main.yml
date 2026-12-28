@@ -1,51 +1,12 @@
 ---
 
-# Dynatrace issues two kinds of tokens, distinguishable by a fixed prefix on
-# the token string itself (see
-# https://docs.dynatrace.com/docs/dynatrace-api/basics/dynatrace-api-authentication#token-format):
-#   - Classic access token - prefix "dt0c01." - authenticates with the
-#     "Api-Token" realm and is used to mint additional narrowly-scoped
-#     tokens via POST /api/v2/apiTokens (the existing behavior below).
-#   - Platform token - prefix "dt0s16." - authenticates with the "Bearer"
-#     realm against the same dynatrace_environment_url used today, and
-#     already carries every scope this sandbox needs, so it's used
-#     directly instead of minting additional tokens.
-# dynatrace_environment_token may be either kind. This fact is computed once
-# here (before dynatrace-settings mints/uses its token) and is also
-# recomputed defensively at the top of dynatrace-operator, since that role
-# is always run after this one in every playbook that uses it, but
-# shouldn't silently break if that ever changes.
-- name: Determine whether the Dynatrace token provided is a platform token
-  ansible.builtin.set_fact:
-    dynatrace_use_platform_token: "{{ (dynatrace_environment_token | default('')) is match('dt0s16\\.') }}"
-  when: dynatrace_use_platform_token is not defined
-
-- name: Require dynatrace_environment_token to be a recognized access or platform token
-  ansible.builtin.assert:
-    that:
-      - (dynatrace_environment_token | default('')) is match('dt0c01\\.|dt0s16\\.')
-    fail_msg: >-
-      dynatrace_environment_token must be a classic access token (prefix "dt0c01.") or a
-      platform token (prefix "dt0s16.") so the dynatrace-settings role can authenticate
-      against the Dynatrace API.
+- name: Resolve Dynatrace token type, apps URL and settings credentials
+  include_tasks: api-prereqs.yml
+  when: not (dynatrace_settings_api_ready | default(false) | bool)
 
 - name: Persist Dynatrace platform token to file (skipped for classic access tokens)
   include_tasks: platform-token-file.yml
   when: dynatrace_use_platform_token
-
-# Derived before access-token.yml: with a platform token the Settings API is
-# reached through the apps URL (see dynatrace_settings_api_url there).
-- name: Derive the Dynatrace platform (apps) URL from the environment URL
-  ansible.builtin.set_fact:
-    dynatrace_apps_url: >-
-      {{ dynatrace_environment_url
-         | regex_replace('/+$', '')
-         | regex_replace('\.live\.dynatrace\.com', '.apps.dynatrace.com')
-         | regex_replace('\.(sprint|dev)\.dynatracelabs\.com', '.\1.apps.dynatracelabs.com') }}
-  when: dynatrace_use_platform_token
-
-- name: Create Settings Access Token
-  include_tasks: access-token.yml
 
 - name: Enable Application Security Settings
   include_tasks: application-security.yml
@@ -64,12 +25,6 @@
 
 - name: Verify Bedrock access on the instance profile
   include_tasks: bedrock-access-check.yml
-
-# TEMPORARY: Hub channel subscription for the Feature Management preview app.
-# Remove (with tasks/hub-subscription.yml and its defaults) once it is GA.
-- name: Subscribe to Feature Management preview Hub channel (TEMPORARY, non-fatal)
-  include_tasks: hub-subscription.yml
-  when: dynatrace_hub_subscription_enabled | default(true) | bool
 
 - name: Install Dynatrace Hub apps (non-fatal; needs the platform token)
   include_tasks: hub-apps.yml

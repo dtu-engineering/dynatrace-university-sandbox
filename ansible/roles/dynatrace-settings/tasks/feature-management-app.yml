@@ -1,0 +1,37 @@
+---
+# Run as one of the last steps of the playbook, via
+#   include_role: { name: dynatrace-settings, tasks_from: feature-management-app.yml }
+#
+# TEMPORARY: installs the Feature Management preview app
+# (dynatrace_feature_management_app_id) late in the build, so the Hub channel
+# subscription made at the start (early.yml) has had as long as possible to
+# activate (up to ~30 minutes). Reuses hub-apps.yml, so it needs the platform
+# token with app-engine:apps:install, and every failure is non-fatal.
+# Remove once Feature Management is GA (it can then go in dynatrace_hub_apps).
+
+- name: Install Feature Management preview app (TEMPORARY, non-fatal)
+  block:
+    - name: Resolve Dynatrace token type, apps URL and settings credentials
+      ansible.builtin.include_tasks: api-prereqs.yml
+      when: not (dynatrace_settings_api_ready | default(false) | bool)
+
+    - name: Install the Feature Management app from the Hub
+      ansible.builtin.include_tasks: hub-apps.yml
+      vars:
+        dynatrace_hub_apps:
+          - "{{ dynatrace_feature_management_app_id }}"
+      when: dynatrace_use_platform_token | bool
+
+    - name: Skip Feature Management app (classic access token)
+      ansible.builtin.debug:
+        msg: >-
+          Skipping Feature Management app install ({{ dynatrace_feature_management_app_id }}):
+          installing apps needs a platform token (dt0s16.) with app-engine:apps:install.
+      when: not (dynatrace_use_platform_token | bool)
+
+  rescue:
+    - name: Feature Management app install failed (non-fatal)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: could not install Feature Management app {{ dynatrace_feature_management_app_id }} (non-fatal):
+          {{ ansible_failed_result.msg | default('unknown error') | string | truncate(300, true, '...') }}

@@ -1,0 +1,30 @@
+---
+# Run at the very start of the playbook (before the Kubernetes base), via
+#   include_role: { name: dynatrace-settings, tasks_from: early.yml }
+#
+# TEMPORARY: subscribes the tenant to the Feature Management preview Hub
+# channel as early as possible, because a new subscription can take up to
+# ~30 minutes to become active; the app itself is installed near the end of
+# the playbook (tasks_from: feature-management-app.yml). Remove this file, its
+# playbook includes, hub-subscription.yml and feature-management-app.yml once
+# Feature Management is GA on the public Hub.
+#
+# Non-fatal: if anything here fails it is logged and the playbook carries on.
+# The settings API prerequisites are then retried by main.yml as before.
+
+- name: TEMPORARY Hub channel subscription for Feature Management (early, non-fatal)
+  block:
+    - name: Resolve Dynatrace token type, apps URL and settings credentials
+      ansible.builtin.include_tasks: api-prereqs.yml
+      when: not (dynatrace_settings_api_ready | default(false) | bool)
+
+    - name: Subscribe to Feature Management preview Hub channel (TEMPORARY)
+      ansible.builtin.include_tasks: hub-subscription.yml
+      when: dynatrace_hub_subscription_enabled | default(true) | bool
+
+  rescue:
+    - name: Early Hub channel subscription failed (non-fatal)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: skipping TEMPORARY Hub channel subscription for Feature Management (non-fatal):
+          {{ ansible_failed_result.msg | default('unknown error') | string | truncate(300, true, '...') }}

@@ -1,8 +1,8 @@
 ---
 # ─────────────────────────────────────────────────────────────────────────────
 # TEMPORARY: Dynatrace Hub channel subscription for the Feature Management
-# preview app (needed for easytrade v3+ feature flags). Remove this file, its
-# include in main.yml and the dynatrace_hub_subscription_* defaults once
+# preview app (needed for easytrade v3+ feature flags). Remove this file,
+# tasks/early.yml, its playbook includes and the dynatrace_hub_subscription_* defaults once
 # Feature Management is GA and installable from the public Hub.
 # ─────────────────────────────────────────────────────────────────────────────
 #
