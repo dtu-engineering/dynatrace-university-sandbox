@@ -47,3 +47,13 @@ dynatrace_hub_apps:
 # How long to wait for an accepted install to show up in the registry.
 dynatrace_hub_app_install_wait_retries: 12
 dynatrace_hub_app_install_wait_delay: 10
+
+# ── Dynatrace Hub channel subscription (TEMPORARY) ──────────────────────────
+# TEMPORARY: subscribes the tenant to the Hub channel that carries the
+# Feature Management preview app (easytrade v3+ feature flags). Remove these
+# vars and tasks/hub-subscription.yml once Feature Management is GA on the
+# public Hub. Non-fatal; set dynatrace_hub_subscription_enabled: false to skip.
+dynatrace_hub_subscription_enabled: true
+dynatrace_hub_subscription_name: "Feature Management (preview)"
+dynatrace_hub_subscription_channel_id: "ef9f8659-eecd-48ed-936e-6f8741cf3533"
+dynatrace_hub_subscription_description: "TEMPORARY - Feature Management preview app for easytrade (dynatrace-university-sandbox)"

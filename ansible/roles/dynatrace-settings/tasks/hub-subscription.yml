@@ -1,0 +1,109 @@
+---
+# ─────────────────────────────────────────────────────────────────────────────
+# TEMPORARY: Dynatrace Hub channel subscription for the Feature Management
+# preview app (needed for easytrade v3+ feature flags). Remove this file, its
+# include in main.yml and the dynatrace_hub_subscription_* defaults once
+# Feature Management is GA and installable from the public Hub.
+# ─────────────────────────────────────────────────────────────────────────────
+#
+# Schema builtin:hub-channel.subscriptions (v1.0.2 per the dynatrace-oss
+# terraform provider, dynatrace/api/builtin/hub/subscriptions) is ONE
+# environment-scope object holding a list:
+#   { "tokenSubscriptions": [ { "name", "token", "enabled", "description" } ] }
+# so we read the existing object and append to it (PUT) instead of POSTing a
+# new one, which would clobber any other subscriptions on the tenant.
+# A new subscription can take up to ~30 minutes to become active.
+#
+# Entirely non-fatal: transient errors (connection, 429, 5xx) are retried like
+# the other settings calls; anything else is logged as a warning.
+
+- name: Subscribe to Dynatrace Hub channel (TEMPORARY - Feature Management preview)
+  block:
+    - name: Read existing Hub channel subscriptions
+      ansible.builtin.uri:
+        url: "{{ dynatrace_settings_api_url }}/settings/objects?schemaIds=builtin%3Ahub-channel.subscriptions&scopes=environment&fields=objectId%2Cvalue"
+        method: GET
+        headers:
+          Accept: "application/json; charset=utf-8"
+          Authorization: "{{ dynatrace_settings_auth_header }}"
+        return_content: true
+        status_code: [200]
+        timeout: 60
+      register: dt_hub_subscriptions_get
+      failed_when: false
+      until: >-
+        (dt_hub_subscriptions_get.status | default(-1)) >= 200
+        and (dt_hub_subscriptions_get.status | default(-1)) < 500
+        and (dt_hub_subscriptions_get.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+
+    - name: Fail softly if existing subscriptions could not be read
+      ansible.builtin.fail:
+        msg: >-
+          GET builtin:hub-channel.subscriptions returned HTTP {{ dt_hub_subscriptions_get.status | default(-1) }}:
+          {{ (dt_hub_subscriptions_get.json | default(dt_hub_subscriptions_get.msg | default('no response', true), true))
+             | string | truncate(300, true, '...') }}
+      when: (dt_hub_subscriptions_get.status | default(-1)) != 200
+
+    - name: Work out the Hub subscription change
+      ansible.builtin.set_fact:
+        dt_hub_subscription_object: "{{ (dt_hub_subscriptions_get.json['items'] | default([])) | first | default({}) }}"
+        dt_hub_subscription_existing: >-
+          {{ ((dt_hub_subscriptions_get.json['items'] | default([])) | first | default({}))
+             .get('value', {}).get('tokenSubscriptions', []) }}
+        dt_hub_subscription_entry:
+          name: "{{ dynatrace_hub_subscription_name }}"
+          token: "{{ dynatrace_hub_subscription_channel_id }}"
+          enabled: true
+          description: "{{ dynatrace_hub_subscription_description }}"
+
+    - name: Build the Hub subscription request
+      ansible.builtin.set_fact:
+        dt_hub_subscription_present: "{{ dynatrace_hub_subscription_channel_id in (dt_hub_subscription_existing | map(attribute='token') | list) }}"
+        dt_hub_subscription_body: >-
+          {{ {'value': {'tokenSubscriptions': dt_hub_subscription_existing + [dt_hub_subscription_entry]}}
+             if dt_hub_subscription_object.objectId is defined
+             else [{'schemaId': 'builtin:hub-channel.subscriptions', 'scope': 'environment',
+                    'value': {'tokenSubscriptions': [dt_hub_subscription_entry]}}] }}
+
+    - name: Create or update the Hub channel subscription
+      ansible.builtin.uri:
+        url: >-
+          {{ dynatrace_settings_api_url }}/settings/objects{{
+             ('/' ~ dt_hub_subscription_object.objectId) if dt_hub_subscription_object.objectId is defined else '' }}
+        method: "{{ 'PUT' if dt_hub_subscription_object.objectId is defined else 'POST' }}"
+        headers:
+          Accept: "application/json; charset=utf-8"
+          Content-Type: "application/json; charset=utf-8"
+          Authorization: "{{ dynatrace_settings_auth_header }}"
+        body: "{{ dt_hub_subscription_body }}"
+        body_format: json
+        return_content: true
+        status_code: [200, 201, 204]
+        timeout: 60
+      register: dt_hub_subscription_write
+      failed_when: false
+      until: >-
+        (dt_hub_subscription_write.status | default(-1)) >= 200
+        and (dt_hub_subscription_write.status | default(-1)) < 500
+        and (dt_hub_subscription_write.status | default(-1)) != 429
+      retries: "{{ network_task_retries | default(5) }}"
+      delay: "{{ network_task_delay | default(10) }}"
+      when: not (dt_hub_subscription_present | bool)
+
+    - name: Report Hub channel subscription result
+      ansible.builtin.debug:
+        msg: >-
+          {% if dt_hub_subscription_write is skipped %}Hub channel subscription '{{ dynatrace_hub_subscription_name }}' already present (TEMPORARY).
+          {%- elif (dt_hub_subscription_write.status | default(-1)) in [200, 201, 204] %}Hub channel subscription '{{ dynatrace_hub_subscription_name }}' created (TEMPORARY). It can take up to ~30 minutes to become active.
+          {%- else %}WARNING: could not create Hub channel subscription (non-fatal, HTTP {{ dt_hub_subscription_write.status | default(-1) }}): {{
+            (dt_hub_subscription_write.json | default(dt_hub_subscription_write.msg | default('no response', true), true))
+            | string | truncate(300, true, '...') }}{% endif %}
+
+  rescue:
+    - name: Hub channel subscription failed (non-fatal)
+      ansible.builtin.debug:
+        msg: >-
+          WARNING: skipping TEMPORARY Hub channel subscription for Feature Management (non-fatal):
+          {{ ansible_failed_result.msg | default('unknown error') | string | truncate(300, true, '...') }}

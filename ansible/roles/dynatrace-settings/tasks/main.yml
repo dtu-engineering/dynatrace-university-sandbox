@@ -65,6 +65,12 @@
 - name: Verify Bedrock access on the instance profile
   include_tasks: bedrock-access-check.yml
 
+# TEMPORARY: Hub channel subscription for the Feature Management preview app.
+# Remove (with tasks/hub-subscription.yml and its defaults) once it is GA.
+- name: Subscribe to Feature Management preview Hub channel (TEMPORARY, non-fatal)
+  include_tasks: hub-subscription.yml
+  when: dynatrace_hub_subscription_enabled | default(true) | bool
+
 - name: Install Dynatrace Hub apps (non-fatal; needs the platform token)
   include_tasks: hub-apps.yml
   when: dynatrace_use_platform_token
