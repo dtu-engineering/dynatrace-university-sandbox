@@ -68,20 +68,18 @@
       retries: "{{ network_task_retries | default(5) }}"
       delay: "{{ network_task_delay | default(10) }}"
 
-    - name: Stop if the project could not be created
-      ansible.builtin.fail:
-        msg: >-
-          Create project returned HTTP {{ easytrade_fm_project.status | default(-1) }}{{
-          ' (platform token is missing feature-management scopes, see feature-management-easytrade.yml header)' if easytrade_fm_project.status | default(-1) == 403 else '' }}:
-          {{ (easytrade_fm_project.json | default(easytrade_fm_project.msg | default('no response', true), true))
-             | string | truncate(300, true, '...') }}
-      when: (easytrade_fm_project.status | default(-1)) not in [200, 201, 409]
-
+    # Not a hard stop: an existing project may not answer exactly 409. Steps 2-3
+    # still run; if the project really is missing, step 3 fails and says so.
     - name: Report project result
       ansible.builtin.debug:
         msg: >-
-          Feature Management project '{{ easytrade_fm_project_key }}'
-          {{ 'already exists' if easytrade_fm_project.status == 409 else 'created' }}.
+          {% set st = easytrade_fm_project.status | default(-1) %}
+          {%- if st in [200, 201] %}Feature Management project '{{ easytrade_fm_project_key }}' created.
+          {%- elif st == 409 %}Feature Management project '{{ easytrade_fm_project_key }}' already exists.
+          {%- else %}WARNING: create project '{{ easytrade_fm_project_key }}' returned HTTP {{ st }}{{
+            ' (platform token is missing feature-management scopes, see feature-management-easytrade.yml header)' if st == 403 else '' }};
+          continuing in case it already exists: {{ (easytrade_fm_project.json | default(easytrade_fm_project.msg | default('no response', true), true))
+            | string | truncate(300, true, '...') }}{% endif %}
 
     # STEP 2 - flags (all off)
     - name: Create easytrade feature flags (off)
