@@ -69,7 +69,9 @@ dynatrace_feature_management_app_id: "dynatrace.feature.management"
 # tasks/feature-management-easytrade.yml creates this project, creates every
 # flag from easytrade's docs/feature-management/index.md (all off), and reads
 # the Development stage's server SDK key into easytrade_fm_sdk_key_provisioned.
-# Uses the platform token (Bearer) against the apps URL; non-fatal.
+# Uses the platform token (Bearer) against the apps URL; non-fatal. The token
+# needs feature-management:projects:write, feature-management:features:write
+# and feature-management:sdk-keys:read (see the task file header).
 easytrade_fm_provision_enabled: true
 easytrade_fm_api_base: "/platform/feature-management/v0.1"
 easytrade_fm_project_key: "easytrade"

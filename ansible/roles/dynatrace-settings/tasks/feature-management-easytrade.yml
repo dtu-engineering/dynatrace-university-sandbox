@@ -15,6 +15,12 @@
 #        -> { "server": [ { "sdkKey": ... } ], "web": [...], "mobile": [...] }
 #   POST {base}/projects/{p}/features                            path and body
 #        modelled on the feature object the API returns; not yet confirmed
+# Platform token scopes needed (a missing one answers 403 with
+# details.missingScopes):
+#   feature-management:projects:write   - step 1
+#   feature-management:features:write   - step 2 (confirmed by a 403 on a tenant)
+#   feature-management:sdk-keys:read    - step 3
+# (names follow the documented feature-management:<resource>:<permission> form)
 # Existing project / flags (HTTP 409) are left as they are. Transient errors
 # (connection, 429, 5xx) are retried; anything else is logged and never fails
 # the playbook. The SDK key is never logged.
@@ -65,7 +71,8 @@
     - name: Stop if the project could not be created
       ansible.builtin.fail:
         msg: >-
-          Create project returned HTTP {{ easytrade_fm_project.status | default(-1) }}:
+          Create project returned HTTP {{ easytrade_fm_project.status | default(-1) }}{{
+          ' (platform token is missing feature-management scopes, see feature-management-easytrade.yml header)' if easytrade_fm_project.status | default(-1) == 403 else '' }}:
           {{ (easytrade_fm_project.json | default(easytrade_fm_project.msg | default('no response', true), true))
              | string | truncate(300, true, '...') }}
       when: (easytrade_fm_project.status | default(-1)) not in [200, 201, 409]
